@@ -137,6 +137,25 @@ final class ObservationRegressionTests: XCTestCase {
         XCTAssertGreaterThan(counts.inspector, 0, "L'inspector segue comunque lo zoom")
     }
 
+    /// Spazio + trascinamento al 100% sposta la vista a ogni evento: finestra e menu osservano
+    /// `EditorViewState` e non devono ricalcolarsi; si aggiorna solo il canvas.
+    func testViewOffsetDragDoesNotPublishTheSharedViewState() {
+        let view = EditorViewState()
+        view.actualSize()
+        var shared = 0, canvas = 0
+        let observations = [
+            view.objectWillChange.sink { _ in shared += 1 },
+            view.offset.objectWillChange.sink { _ in canvas += 1 },
+        ]
+        defer { observations.forEach { $0.cancel() } }
+        for step in 1...30 { view.viewOffset = CGSize(width: step * 3, height: -step) }
+        XCTAssertEqual(shared, 0, "Finestra e menu non seguono lo spostamento della vista")
+        XCTAssertEqual(canvas, 30)
+        view.fit()
+        XCTAssertEqual(view.viewOffset, .zero, "Adatta azzera comunque lo spostamento")
+        XCTAssertEqual(shared, 1, "Adatta cambia solo la modalità della vista")
+    }
+
     func testFilmstripCellAspectFollowsThePresetNotTheThumbnail() async throws {
         let model = try await loadedModel()
         let portrait = FilmstripValues(model).cells[0]

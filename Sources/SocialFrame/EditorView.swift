@@ -34,7 +34,7 @@ struct EditorView: View {
             sidebar
         } detail: {
             VStack(spacing: 0) {
-                EditorCanvas(model: model, viewState: viewState, tools: tools)
+                EditorCanvas(model: model, viewState: viewState, offset: viewState.offset, tools: tools)
                 if filmstripVisible && state.hasItems {
                     Divider()
                     FilmstripView(model: model)
@@ -218,6 +218,8 @@ struct EditorCanvas: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: EditorModel
     @ObservedObject var viewState: EditorViewState
+    /// Spazio + trascinamento al 100%: solo il canvas si aggiorna a ogni evento.
+    @ObservedObject var offset: ViewOffset
     @ObservedObject var tools: EditorToolState
     @AppStorage("canvasBackground") private var canvasBackground = "gray"
     @State private var dragOrigin: EditState?
@@ -295,7 +297,7 @@ struct EditorCanvas: View {
                 let fitScale = min(4, max(0.1, Double(fitted.width * backing / CGFloat(model.preset.width))))
                 let size = viewState.viewAt100 ? CGSize(width: CGFloat(model.preset.width) * viewState.viewScale / backing, height: CGFloat(model.preset.height) * viewState.viewScale / backing) : fitted
                 accessibleCanvas(image: tools.cropping ? (model.cropPreview ?? image) : image, size: size, container: proxy.size)
-                    .offset(viewState.viewOffset)
+                    .offset(offset.value)
                     .overlay {
                         if tools.cropping, model.cropPreview != nil {
                             CropOverlayHost(selection: tools.crop, minimum: model.minimumCropSide)

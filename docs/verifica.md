@@ -46,10 +46,10 @@ L'app possiede il model senza osservarlo; radice, inspector, pellicola e barra d
 
 | Misura | JPG 26 MP | RAF 26 MP |
 | --- | --- | --- |
-| Eventi di pan → fotogrammi mostrati | 120 → 119 | 80 → 79 (quattro trascinamenti: lo schermo si è bloccato durante la registrazione) |
-| Main thread occupato | 975 ms su 4.783 (20%) | 620 ms su 3.102 (20%) |
-| `NSWindow layoutIfNeeded` | 392 ms | 252 ms |
-| `updateConstraintsIfNeeded` | 37 ms | 24 ms |
+| Eventi di pan → fotogrammi mostrati | 119 → 117 | 80 → 79 (quattro trascinamenti: lo schermo si è bloccato durante la registrazione) |
+| Main thread occupato | 968 ms su 4.695 (21%) | 620 ms su 3.102 (20%) |
+| `NSWindow layoutIfNeeded` | 399 ms | 252 ms |
+| `updateConstraintsIfNeeded` | 30 ms | 24 ms |
 | `ToolbarBridge.makeStorage` | nessun campione | nessun campione |
 | `EditorView.body` (radice) | nessun campione | nessun campione |
 | Miniature assegnate | 6, una per trascinamento | 4, una per trascinamento |
@@ -57,17 +57,18 @@ L'app possiede il model senza osservarlo; radice, inspector, pellicola e barra d
 
 Cambio foto dopo la correzione: **non ancora misurato nell'app reale** (schermo bloccato durante la sessione). Il comportamento è coperto dal test del model; misura e collaudo da completare prima della PR.
 
-Il numero di eventi è quadruplicato perché il main thread, libero, riceve tutti gli eventi del trascinamento sintetico invece di accorparli. Il lavoro rimasto per fotogramma è il layout e il commit del solo canvas (circa 8 ms per evento).
+Il numero di eventi è quadruplicato perché il main thread, libero, riceve tutti gli eventi del trascinamento sintetico invece di accorparli. Il lavoro rimasto per fotogramma è soprattutto layout e commit del canvas (circa 8 ms per evento); restano piccole quote di `ScrollView` (~27 ms) e unione delle preferenze della toolbar (~11 ms) sull'intero trascinamento. La riga RAF "prima" del template SwiftUI è a zoom 100% (proxy), non 229%: confrontare i RAF solo sulle righe Time Profiler.
 
 ### Automatici e build
 
-`swift test --enable-code-coverage`: **75 test passati** (50 app/model, 25 core; nessun XCUITest). Nuovi test in `ObservationRegressionTests`: nessuna pubblicazione di `items` durante un trascinamento e una sola a gesto concluso; miniatura aggiornata anche da una modifica discreta; `preview` mai `nil` cambiando foto, con la miniatura della foto scelta come primo fotogramma; porzioni di finestra e inspector senza pubblicazioni durante il pan (pellicola al più una, per il passaggio a "modificata"), inspector che segue lo zoom; larghezza della cella dal formato. Verificato che i test falliscono reintroducendo `preview = nil` e la miniatura durante il gesto. `./scripts/build-app.sh` riuscito, binario con `sdk 27.2`.
+`swift test --enable-code-coverage`: **76 test passati** (51 app/model, 25 core; nessun XCUITest). Nuovi test in `ObservationRegressionTests`: nessuna pubblicazione di `items` durante un trascinamento e una sola a gesto concluso; miniatura aggiornata anche da una modifica discreta; `preview` mai `nil` cambiando foto, con la miniatura della foto scelta come primo fotogramma; porzioni di finestra e inspector senza pubblicazioni durante il pan (pellicola al più una, per il passaggio a "modificata"), inspector che segue lo zoom; larghezza della cella dal formato; lo spostamento della vista al 100% (Spazio + trascinamento) non pubblica più `EditorViewState`, osservato da finestra e menu, ma solo `ViewOffset`, osservato dal canvas (verifica strutturale: con computer use in background non si può tenere premuto Spazio, nessuna misura Instruments). Verificato che i test falliscono reintroducendo `preview = nil` e la miniatura durante il gesto. `./scripts/build-app.sh` riuscito, binario con `sdk 27.2`.
 
 ### Limiti
 
 - Trascinamenti sintetici in background, non trackpad fisico; nessuna misura della latenza evento→fotogramma.
 - Lo slider dello zoom trascinato in background tornava al 100% circa mezzo secondo dopo: il ciclo di tracking di `ResetSlider` non riceve gli eventi `leftMouseDragged` sintetici e registra un clic singolo nel punto di pressione, applicato dopo l'intervallo di doppio clic. Per le misure lo zoom è stato impostato via accessibilità. Non provato con il mouse fisico: da ricontrollare.
-- Non misurati: trascinamento continuo degli slider dell'inspector (l'inspector li segue a ogni evento per definizione), Spazio + trascinamento al 100% (`EditorViewState` resta osservato da finestra e menu), import iniziale.
+- Non misurati: trascinamento continuo degli slider dell'inspector (segnalazione in questa pagina, sezione "Riscontro utente"), set grandi (50–100 foto: `FilmstripValues` ricalcola tutte le celle a ogni modifica, solo pubblicazione condizionata), import iniziale.
+- Nessun test protegge la scelta decisiva (`@State` invece di `@StateObject` in `SocialFrameApp`): tornare a `@StateObject` non fa fallire la suite; la protezione è la misura e ADR-016.
 
 ## Set di foto e pellicola (ADR-014) — 18 novembre 2026
 
