@@ -33,11 +33,17 @@ final class EditorViewState: ObservableObject {
     var canZoomIn: Bool { currentScale < Self.zoomSteps.last! - 0.001 }
     var canZoomOut: Bool { currentScale > Self.zoomSteps.first! + 0.001 }
 
-    func fit() { viewAt100 = false; viewOffset = .zero }
+    // Assegnano solo valori diversi: finestra e menu osservano questo stato e un'assegnazione
+    // uguale pubblicherebbe comunque (#11).
+    func fit() { set(\.viewAt100, false); set(\.viewOffset, .zero) }
     func actualSize() { viewScale = 1; viewAt100 = true; viewOffset = .zero }
     func zoomIn() { setScale(Self.step(after: currentScale)) }
     func zoomOut() { setScale(Self.step(before: currentScale)) }
-    func resetView() { viewAt100 = false; viewScale = 1; viewOffset = .zero }
+    func resetView() { set(\.viewAt100, false); set(\.viewScale, 1); set(\.viewOffset, .zero) }
+
+    private func set<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<EditorViewState, Value>, _ value: Value) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
+    }
 
     private func setScale(_ scale: Double) { viewScale = scale; viewAt100 = true }
 

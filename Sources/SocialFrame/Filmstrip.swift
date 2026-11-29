@@ -2,27 +2,33 @@ import SwiftUI
 
 /// Pellicola del set (F-12): miniature del risultato modificato, nel livello
 /// contenuto come la striscia di Foto. Nessun vetro: solo controlli di sistema.
+/// Legge `FilmstripValues` (ADR-016): un trascinamento non la ricalcola.
 struct FilmstripView: View {
-    @ObservedObject var model: EditorModel
+    let model: EditorModel
+    @StateObject private var strip: ModelSlice<FilmstripValues>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
+
+    init(model: EditorModel) {
+        self.model = model
+        _strip = StateObject(wrappedValue: ModelSlice(model: model, read: FilmstripValues.init))
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
-                    ForEach(model.items) { item in
-                        FilmstripCell(item: item, status: model.photoStatus(of: item),
-                                      selected: item.id == model.selectedItemID, focused: focused) {
+                    ForEach(strip.values.cells) { cell in
+                        FilmstripCell(cell: cell, selected: cell.id == strip.values.selectedID, focused: focused) {
                             focused = true
-                            model.select(item.id)
+                            model.select(cell.id)
                         }
-                        .id(item.id)
+                        .id(cell.id)
                         .contextMenu {
                             Button(L10n.text("Rimuovi dal set"), systemImage: "minus.circle", role: .destructive) {
-                                model.requestRemoval(of: item.id)
+                                model.requestRemoval(of: cell.id)
                             }
-                            .disabled(model.isExporting)
+                            .disabled(strip.values.isExporting)
                         }
                     }
                 }
@@ -47,7 +53,7 @@ struct FilmstripView: View {
             .onDeleteCommand {
                 if let id = model.selectedItemID { model.requestRemoval(of: id) }
             }
-            .onChange(of: model.selectedItemID) { _, id in
+            .onChange(of: strip.values.selectedID) { _, id in
                 guard let id else { return }
                 if reduceMotion { proxy.scrollTo(id, anchor: .center) }
                 else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
@@ -59,18 +65,25 @@ struct FilmstripView: View {
     }
 }
 
-private struct FilmstripCell: View {
-    let item: PhotoItem
-    let status: PhotoStatus
+struct FilmstripCell: View {
+    let cell: FilmstripValues.Cell
     let selected: Bool
     let focused: Bool
     let action: () -> Void
 
+    static let thumbnailHeight: CGFloat = 64
+
+    /// Larghezza dal formato della foto, non dalla miniatura: la cella non cambia quando
+    /// la miniatura arriva o si aggiorna, e la pellicola non si ridispone (#11).
+    static func thumbnailWidth(aspect: CGFloat) -> CGFloat {
+        min(140, max(48, (thumbnailHeight * aspect).rounded()))
+    }
+
+    private var status: PhotoStatus { cell.status }
     var body: some View {
         Button(action: action) {
             thumbnail
-                .frame(height: 64)
-                .frame(minWidth: 48, maxWidth: 140)
+                .frame(width: Self.thumbnailWidth(aspect: cell.aspect), height: Self.thumbnailHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .padding(3)
                 .overlay {
@@ -89,19 +102,18 @@ private struct FilmstripCell: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(item.url.lastPathComponent)
-        .accessibilityLabel(item.url.lastPathComponent)
+        .help(cell.url.lastPathComponent)
+        .accessibilityLabel(cell.url.lastPathComponent)
         .accessibilityValue(statusDescription)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("filmstrip-\(item.url.lastPathComponent)")
+        .accessibilityIdentifier("filmstrip-\(cell.url.lastPathComponent)")
     }
 
     @ViewBuilder private var thumbnail: some View {
-        if let image = item.thumbnail {
+        if let image = cell.thumbnail {
             Image(nsImage: image).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
         } else {
             RoundedRectangle(cornerRadius: 4).fill(.quaternary)
-                .aspectRatio(1, contentMode: .fit)
                 .overlay { ProgressView().controlSize(.small) }
         }
     }

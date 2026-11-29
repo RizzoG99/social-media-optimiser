@@ -5,58 +5,49 @@ import UniformTypeIdentifiers
 /// Shell dell'editor secondo HIG macOS: titolo = file aperto, preset nel
 /// sottotitolo, toolbar di sistema, sidebar `List`, inspector `Form`.
 /// Il vetro arriva dai container di sistema; la foto resta nel livello contenuto.
+///
+/// La radice non osserva `EditorModel` (ADR-016): legge `ShellValues`, che non cambiano
+/// durante un trascinamento. Canvas, inspector, pellicola e barra di stato sono viste
+/// separate con le proprie osservazioni, così un evento di pan non ricostruisce toolbar,
+/// sidebar e layout della finestra.
 struct EditorView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject var model: EditorModel
+    let model: EditorModel
     @ObservedObject var viewState: EditorViewState
-    @State private var dragOrigin: EditState?
-    @State private var magnifyOrigin: Double?
-    @AppStorage("canvasBackground") private var canvasBackground = "gray"
+    @StateObject private var shell: ModelSlice<ShellValues>
+    /// Posseduto senza osservarlo: lo osservano canvas e inspector.
+    @State private var tools: EditorToolState
     @AppStorage("filmstripVisible") private var filmstripVisible = true
     @State private var expandedPlatforms: Set<Platform> = []
-    @State private var viewDragOrigin: CGSize?
-    @State private var cropping = false
-    @State private var cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-    @State private var cloneMode = false
-    @State private var cloneSource: CGPoint?
-    @State private var cloneRadius = 0.035
-    @State private var cloneTarget = CGPoint(x: 0.5, y: 0.5)
-    @State private var hoverPoint: CGPoint?
-    @State private var showSourceDetails = false
-    @State private var showExportDetails = false
-    @FocusState private var canvasFocused: Bool
 
-    // Scope animations to interface state; rendered pixels and gesture geometry
-    // must always represent the current edit immediately.
-    private var interfaceAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.18)
+    init(model: EditorModel, viewState: EditorViewState) {
+        self.model = model
+        _viewState = ObservedObject(wrappedValue: viewState)
+        _shell = StateObject(wrappedValue: ModelSlice(model: model, read: ShellValues.init))
+        _tools = State(initialValue: EditorToolState(model: model, viewState: viewState))
     }
-    private var editingDisabled: Bool { model.document == nil || model.isLoading }
+
+    private var state: ShellValues { shell.values }
 
     var body: some View {
         NavigationSplitView {
             sidebar
         } detail: {
             VStack(spacing: 0) {
-                canvas
-                    .disabled(model.isLoading)
-                    .allowsHitTesting(!model.isLoading)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(canvasColor)
-                    .clipped()
-                    .animation(interfaceAnimation, value: model.preview != nil)
-                if filmstripVisible && !model.items.isEmpty {
+                EditorCanvas(model: model, viewState: viewState, tools: tools)
+                if filmstripVisible && state.hasItems {
                     Divider()
                     FilmstripView(model: model)
                 }
                 Divider()
-                statusBar
+                EditorStatusBar(model: model, viewState: viewState)
             }
             .frame(minWidth: 460)
-            .navigationTitle(model.windowTitle)
-            .navigationSubtitle(model.preset.windowSubtitle)
+            .navigationTitle(state.title)
+            .navigationSubtitle(state.subtitle)
             .inspector(isPresented: $viewState.inspectorVisible) {
-                inspector.inspectorColumnWidth(min: 260, ideal: 300, max: 360)
+                EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool)
+                    .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
             }
         }
         .toolbar { toolbarContent }
@@ -64,31 +55,31 @@ struct EditorView: View {
             guard !urls.isEmpty else { return false }
             model.open(urls); return true
         }
-        .alert("Impossibile completare l’operazione", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+        .alert("Impossibile completare l’operazione", isPresented: Binding(get: { state.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "") }
-        .confirmationDialog("Aggiungere le foto al set aperto?", isPresented: $model.showImportChoice, titleVisibility: .visible) {
+        } message: { Text(state.errorMessage ?? "") }
+        .confirmationDialog("Aggiungere le foto al set aperto?", isPresented: model.binding(\.showImportChoice), titleVisibility: .visible) {
             Button("Aggiungi al set", action: model.addPendingImport)
             Button("Sostituisci il set", action: model.replaceSetWithPendingImport)
             Button("Annulla", role: .cancel, action: model.cancelReplacement)
         } message: {
             Text("Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.")
         }
-        .confirmationDialog("Esportare le modifiche prima di sostituire il set?", isPresented: $model.showReplacementConfirmation, titleVisibility: .visible) {
+        .confirmationDialog("Esportare le modifiche prima di sostituire il set?", isPresented: model.binding(\.showReplacementConfirmation), titleVisibility: .visible) {
             Button("Esporta e apri…", action: model.exportAndOpenPendingImage)
-                .disabled(model.isExporting)
+                .disabled(state.isExporting)
             Button("Scarta modifiche e apri", role: .destructive, action: model.discardAndOpenPendingImage)
             Button("Annulla", role: .cancel, action: model.cancelReplacement)
         } message: {
             Text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
         }
-        .confirmationDialog("Rimuovere la foto dal set?", isPresented: $model.showRemovalConfirmation, titleVisibility: .visible) {
+        .confirmationDialog("Rimuovere la foto dal set?", isPresented: model.binding(\.showRemovalConfirmation), titleVisibility: .visible) {
             Button("Rimuovi", role: .destructive, action: model.confirmRemoval)
             Button("Annulla", role: .cancel, action: model.cancelRemoval)
         } message: {
             Text("Le modifiche non esportate andranno perse. Il file sul Mac resta dov’è.")
         }
-        .confirmationDialog(Text(L10n.format("%d file esistono già nella cartella.", model.pendingExportAll?.conflictCount ?? 0)), isPresented: $model.showExportConflicts, titleVisibility: .visible) {
+        .confirmationDialog(Text(L10n.format("%d file esistono già nella cartella.", state.exportConflictCount)), isPresented: model.binding(\.showExportConflicts), titleVisibility: .visible) {
             Button("Sostituisci", role: .destructive) { model.resolveExportConflicts(.replace) }
             Button("Mantieni entrambi") { model.resolveExportConflicts(.keepBoth) }
             Button("Annulla", role: .cancel, action: model.cancelExportAll)
@@ -98,53 +89,12 @@ struct EditorView: View {
         .transaction { transaction in
             if reduceMotion { transaction.animation = nil; transaction.disablesAnimations = true }
         }
-        .onChange(of: model.sourceURL) { _, _ in cloneSource = nil; hoverPoint = nil }
-        .onChange(of: viewState.tool) { _, tool in
-            if tool == .crop { startCropMode() }
-            else { cropping = false; model.cancelCrop() }
-            if tool != .tools { cloneMode = false }
-        }
-        .onChange(of: viewState.viewAt100) { _, value in model.fullResolutionPreview = value }
-        .onChange(of: model.documentGeneration) { _, _ in cloneSource = nil; hoverPoint = nil; cloneTarget = CGPoint(x: 0.5, y: 0.5) }
-        .onChange(of: cloneTarget) { _, _ in hoverPoint = nil }
-        .onChange(of: model.preset) { _, _ in cloneSource = nil; resetView(); viewState.tool = .composition }
-        .onChange(of: model.documentGeneration) { _, _ in resetView(); viewState.tool = .composition }
-        .onChange(of: model.edit) { old, new in
-            if viewState.tool == .crop {
-                // Livella e Autolivella cambiano solo la rotazione: la selezione trascinata
-                // resta, riportata nel nuovo contesto. Ogni altra modifica (annulla, ripristina)
-                // riparte dall'inquadratura corrente.
-                let onlyStraighten = old.straightenDegrees != new.straightenDegrees &&
-                    old.zoom == new.zoom && old.quarterTurns == new.quarterTurns
-                startCropMode(keeping: onlyStraighten ? model.cropTarget(for: bottomOriginCropRect) : nil)
-            }
-            if old.panX != new.panX || old.panY != new.panY || old.zoom != new.zoom ||
-                old.straightenDegrees != new.straightenDegrees || old.quarterTurns != new.quarterTurns {
-                cloneSource = nil
-            }
-        }
-        .onChange(of: cloneMode) { _, enabled in
-            hoverPoint = nil; NSCursor.arrow.set()
-            if enabled && cropping { resetView() }
-        }
-        .onChange(of: model.isLoading) { _, loading in
-            if loading { dragOrigin = nil; magnifyOrigin = nil; hoverPoint = nil }
-            if loading { resetView(); viewState.tool = .composition }
-        }
-    }
-
-    private var canvasColor: Color {
-        switch canvasBackground {
-        case "white": return .white
-        case "black": return .black
-        default: return Color(white: 0.45)
-        }
     }
 
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(selection: Binding(get: { model.preset.id }, set: { id in
+        List(selection: Binding(get: { state.presetID }, set: { id in
             if let p = Preset.all.first(where: { $0.id == id }) { model.selectPreset(p) }
         })) {
             ForEach(Platform.allCases, id: \.self) { platform in
@@ -157,9 +107,9 @@ struct EditorView: View {
                 }
             }
         }
-        .disabled(model.isLoading)
+        .disabled(state.isLoading)
         // La selezione deve restare visibile: si apre il gruppo del formato attivo.
-        .onAppear { expandedPlatforms.insert(model.preset.platform) }
+        .onAppear { expandedPlatforms.insert(state.platform) }
         .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
     }
 
@@ -191,7 +141,7 @@ struct EditorView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .disabled(editingDisabled)
+            .disabled(state.editingDisabled)
             .help(L10n.text("Strumento"))
             .accessibilityIdentifier("editor-mode")
         }
@@ -201,7 +151,7 @@ struct EditorView: View {
             Button(L10n.text("Ruota 90°"), systemImage: "rotate.left", action: model.rotate)
                 .help(L10n.text("Ruota 90° (⌘L)"))
                 .accessibilityIdentifier("rotate-image")
-                .disabled(editingDisabled)
+                .disabled(state.editingDisabled)
             Button(L10n.text("Inspector"), systemImage: "sidebar.trailing") { viewState.inspectorVisible.toggle() }
                 .help(L10n.text("Mostra o nascondi inspector"))
                 .accessibilityIdentifier("toggle-inspector")
@@ -214,29 +164,40 @@ struct EditorView: View {
                 .editorPrimaryAction()
                 .help(L10n.text("Esporta una copia (⇧⌘E)"))
                 .accessibilityIdentifier("export-image")
-                .disabled(model.document == nil || model.isExporting || model.isLoading)
+                .disabled(!state.hasDocument || state.isExporting || state.isLoading)
         }
     }
+}
 
-    // MARK: - Barra di stato
+// MARK: - Barra di stato
 
-    /// Solo stato breve, come la barra di stato del Finder: nessun controllo.
-    private var statusBar: some View {
+/// Solo stato breve, come la barra di stato del Finder: nessun controllo.
+struct EditorStatusBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var viewState: EditorViewState
+    @StateObject private var slice: ModelSlice<StatusValues>
+
+    init(model: EditorModel, viewState: EditorViewState) {
+        _viewState = ObservedObject(wrappedValue: viewState)
+        _slice = StateObject(wrappedValue: ModelSlice(model: model, read: StatusValues.init))
+    }
+
+    var body: some View {
+        let state = slice.values
         HStack(spacing: 8) {
             // Posto fisso: comparendo e scomparendo, l'indicatore cambiava l'altezza della
             // barra e quindi del canvas, rifacendo il layout dell'intera finestra a ogni fotogramma.
-            let busy = model.isLoading || model.isImporting || model.isExporting || model.showsRenderProgress
             ProgressView().controlSize(.small)
-                .opacity(busy ? 1 : 0)
-                .accessibilityHidden(!busy)
-            Text(model.status).lineLimit(1).truncationMode(.middle)
+                .opacity(state.busy ? 1 : 0)
+                .accessibilityHidden(!state.busy)
+            Text(state.status).lineLimit(1).truncationMode(.middle)
                 .contentTransition(.opacity)
-                .animation(interfaceAnimation, value: model.status)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: state.status)
             Spacer(minLength: 12)
-            if model.items.count > 1, let index = model.selectedIndex {
-                Text(L10n.format("Foto %d di %d", index + 1, model.items.count)).monospacedDigit()
+            if let position = state.position {
+                Text(position).monospacedDigit()
             }
-            if model.document != nil {
+            if state.hasDocument {
                 Text(L10n.format("Vista %d%%", Int((viewState.currentScale * 100).rounded()))).monospacedDigit()
             }
             Text("sRGB").monospaced()
@@ -246,22 +207,107 @@ struct EditorView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
+}
 
-    @ViewBuilder private var canvas: some View {
+// MARK: - Canvas
+
+/// Unica vista che osserva il model a ogni evento: foto, guide, gesti e ritaglio.
+/// Contiene anche gli effetti delle modifiche (cambio strumento, foto, formato) che
+/// riguardano vista, ritaglio e clone.
+struct EditorCanvas: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var model: EditorModel
+    @ObservedObject var viewState: EditorViewState
+    @ObservedObject var tools: EditorToolState
+    @AppStorage("canvasBackground") private var canvasBackground = "gray"
+    @State private var dragOrigin: EditState?
+    @State private var magnifyOrigin: Double?
+    @State private var viewDragOrigin: CGSize?
+    @State private var hoverPoint: CGPoint?
+    @FocusState private var canvasFocused: Bool
+
+    // Scope animations to interface state; rendered pixels and gesture geometry
+    // must always represent the current edit immediately.
+    private var interfaceAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.18)
+    }
+
+    var body: some View {
+        content
+            .disabled(model.isLoading)
+            .allowsHitTesting(!model.isLoading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(canvasColor)
+            .clipped()
+            .animation(interfaceAnimation, value: model.preview != nil)
+            .onChange(of: model.sourceURL) { _, _ in tools.cloneSource = nil; hoverPoint = nil }
+            .onChange(of: viewState.tool) { _, tool in
+                if tool == .crop { tools.startCropMode() }
+                else { tools.cropping = false; model.cancelCrop() }
+                if tool != .tools { tools.cloneMode = false }
+            }
+            .onChange(of: viewState.viewAt100) { _, value in model.fullResolutionPreview = value }
+            .onChange(of: model.documentGeneration) { _, _ in
+                tools.cloneSource = nil; hoverPoint = nil; tools.cloneTarget = CGPoint(x: 0.5, y: 0.5)
+                tools.resetView(); viewState.tool = .composition
+            }
+            .onChange(of: tools.cloneTarget) { _, _ in hoverPoint = nil }
+            .onChange(of: model.preset) { _, _ in tools.cloneSource = nil; tools.resetView(); viewState.tool = .composition }
+            .onChange(of: model.edit) { old, new in
+                if viewState.tool == .crop {
+                    // Livella e Autolivella cambiano solo la rotazione: la selezione trascinata
+                    // resta, riportata nel nuovo contesto. Ogni altra modifica (annulla, ripristina)
+                    // riparte dall'inquadratura corrente.
+                    let onlyStraighten = old.straightenDegrees != new.straightenDegrees &&
+                        old.zoom == new.zoom && old.quarterTurns == new.quarterTurns
+                    tools.startCropMode(keeping: onlyStraighten ? model.cropTarget(for: tools.bottomOriginCropRect) : nil)
+                }
+                if tools.cloneSource != nil && (old.panX != new.panX || old.panY != new.panY || old.zoom != new.zoom ||
+                    old.straightenDegrees != new.straightenDegrees || old.quarterTurns != new.quarterTurns) {
+                    tools.cloneSource = nil
+                }
+            }
+            .onChange(of: tools.cloneMode) { _, enabled in
+                hoverPoint = nil; NSCursor.arrow.set()
+                if enabled && tools.cropping { tools.resetView() }
+            }
+            .onChange(of: model.isLoading) { _, loading in
+                guard loading else { return }
+                if dragOrigin != nil || magnifyOrigin != nil { model.endInteraction() }
+                dragOrigin = nil; magnifyOrigin = nil; hoverPoint = nil
+                tools.resetView(); viewState.tool = .composition
+            }
+    }
+
+    private var canvasColor: Color {
+        switch canvasBackground {
+        case "white": return .white
+        case "black": return .black
+        default: return Color(white: 0.45)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if let image = model.preview {
             GeometryReader { proxy in
                 let fitted = fittedCanvasSize(in: proxy.size)
                 let backing = NSScreen.main?.backingScaleFactor ?? 2
                 let fitScale = min(4, max(0.1, Double(fitted.width * backing / CGFloat(model.preset.width))))
                 let size = viewState.viewAt100 ? CGSize(width: CGFloat(model.preset.width) * viewState.viewScale / backing, height: CGFloat(model.preset.height) * viewState.viewScale / backing) : fitted
-                accessibleCanvas(image: cropping ? (model.cropPreview ?? image) : image, size: size, container: proxy.size)
+                accessibleCanvas(image: tools.cropping ? (model.cropPreview ?? image) : image, size: size, container: proxy.size)
                     .offset(viewState.viewOffset)
-                    .overlay { if cropping, model.cropPreview != nil { CropOverlay(rect: $cropRect, minimum: model.minimumCropSide).frame(width: size.width, height: size.height).position(x: proxy.size.width / 2, y: proxy.size.height / 2) } }
-                    .onAppear { editorSignposter.emitEvent("Scala adattata"); viewState.fittedViewScale = fitScale }
-                    .onChange(of: fitScale) { _, scale in editorSignposter.emitEvent("Scala adattata"); viewState.fittedViewScale = scale }
+                    .overlay {
+                        if tools.cropping, model.cropPreview != nil {
+                            CropOverlayHost(selection: tools.crop, minimum: model.minimumCropSide)
+                                .frame(width: size.width, height: size.height)
+                                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                        }
+                    }
+                    .onAppear { updateFittedScale(fitScale) }
+                    .onChange(of: fitScale) { _, scale in updateFittedScale(scale) }
             }
             .transition(reduceMotion ? .identity : .opacity)
-        } else {
+        } else if model.document == nil {
             ContentUnavailableView {
                 Label("Dai spazio alle tue foto", systemImage: "crop.rotate")
             } description: {
@@ -270,7 +316,19 @@ struct EditorView: View {
                 Button("Apri immagini…", action: model.chooseImage).controlSize(.large)
             }
             .transition(reduceMotion ? .identity : .opacity)
+        } else {
+            // Documento aperto senza ancora un fotogramma né una miniatura: solo lo sfondo,
+            // mai l'invito ad aprire foto.
+            Color.clear
         }
+    }
+
+    /// Scrive la scala adattata solo quando cambia: `EditorViewState` è osservato anche da
+    /// finestra e menu.
+    private func updateFittedScale(_ scale: Double) {
+        guard viewState.fittedViewScale != scale else { return }
+        editorSignposter.emitEvent("Scala adattata")
+        viewState.fittedViewScale = scale
     }
 
     // Opaque return types give the Swift 6.1 type checker a boundary between
@@ -287,7 +345,7 @@ struct EditorView: View {
             Image(nsImage: image).resizable().interpolation(.high)
             if model.showGrid { compositionGridOverlay }
             bannerGuide(size: size)
-            if !cropping { cloneOverlay(size: size) }
+            if !tools.cropping { cloneOverlay(size: size) }
             if model.showDestinationGuides && model.preset.id.hasSuffix("-profile") {
                 Circle().stroke(.white.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                     .allowsHitTesting(false)
@@ -322,16 +380,16 @@ struct EditorView: View {
     }
 
     @ViewBuilder private func cloneOverlay(size: CGSize) -> some View {
-        if cloneMode, let source = cloneSource {
+        if tools.cloneMode, let source = tools.cloneSource {
             Image(systemName: "plus.circle")
                 .font(.system(size: 22)).foregroundStyle(.white)
                 .shadow(color: .black, radius: 2)
                 .position(x: source.x * size.width, y: (1 - source.y) * size.height)
                 .allowsHitTesting(false)
         }
-        if cloneMode {
-            let point = hoverPoint ?? cloneTarget
-            let diameter = min(size.width, size.height) * CGFloat(cloneRadius * 2)
+        if tools.cloneMode {
+            let point = hoverPoint ?? tools.cloneTarget
+            let diameter = min(size.width, size.height) * CGFloat(tools.cloneRadius * 2)
             Circle().stroke(.black, lineWidth: 3)
                 .overlay(Circle().stroke(.white, lineWidth: 1))
                 .frame(width: diameter, height: diameter)
@@ -352,13 +410,13 @@ struct EditorView: View {
 
     private func interactiveCanvas(image: NSImage, size: CGSize) -> some View {
         decoratedCanvas(image: image, size: size)
-            .overlay { if !cropping { CanvasPointer(clone: cloneMode).allowsHitTesting(false) } }
+            .overlay { if !tools.cropping { CanvasPointer(clone: tools.cloneMode).allowsHitTesting(false) } }
             .gesture(panGesture(size: size))
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
-                    if !cloneMode { NSCursor.openHand.set() }
-                    if cloneMode {
+                    if !tools.cloneMode { NSCursor.openHand.set() }
+                    if tools.cloneMode {
                         NSCursor.crosshair.set()
                         hoverPoint = normalizedPoint(location, in: size)
                     }
@@ -368,7 +426,7 @@ struct EditorView: View {
             .simultaneousGesture(cloneGesture(size: size))
             .simultaneousGesture(magnifyGesture)
             .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
-                guard !cloneMode, !cropping else { return }
+                guard !tools.cloneMode, !tools.cropping else { return }
                 let scale = CGFloat(model.preset.width) / (NSScreen.main?.backingScaleFactor ?? 2) / size.width
                 viewState.viewOffset = viewState.viewAt100 ? .zero : CGSize(width: (size.width / 2 - tap.location.x) * scale, height: (size.height / 2 - tap.location.y) * scale)
                 viewState.viewScale = 1
@@ -378,7 +436,7 @@ struct EditorView: View {
 
     private func panGesture(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 1).onChanged { value in
-            guard !model.isLoading, !cloneMode, !cropping else { return }
+            guard !model.isLoading, !tools.cloneMode, !tools.cropping else { return }
             if viewState.viewAt100 && CGEventSource.keyState(.combinedSessionState, key: 49) {
                 if viewDragOrigin == nil { viewDragOrigin = viewState.viewOffset }
                 viewState.viewOffset = CGSize(width: viewDragOrigin!.width + value.translation.width, height: viewDragOrigin!.height + value.translation.height)
@@ -386,36 +444,44 @@ struct EditorView: View {
             }
             NSCursor.closedHand.set()
             if dragOrigin == nil {
-                model.checkpoint(); model.clearCloneStrokes(); cloneSource = nil; dragOrigin = model.edit
+                model.beginInteraction()
+                model.checkpoint(); model.clearCloneStrokes(); tools.cloneSource = nil; dragOrigin = model.edit
             }
             guard let origin = dragOrigin else { return }
             model.pan(from: origin, translationX: Double(value.translation.width / size.width),
                       translationY: -Double(value.translation.height / size.height))
-        }.onEnded { _ in dragOrigin = nil; viewDragOrigin = nil; NSCursor.openHand.set() }
+        }.onEnded { _ in
+            if dragOrigin != nil { model.endInteraction() }
+            dragOrigin = nil; viewDragOrigin = nil; NSCursor.openHand.set()
+        }
     }
 
     private func cloneGesture(size: CGSize) -> some Gesture {
         SpatialTapGesture().onEnded { value in
-            guard !model.isLoading, cloneMode, !cropping else { return }
+            guard !model.isLoading, tools.cloneMode, !tools.cropping else { return }
             canvasFocused = true
             let point = normalizedPoint(value.location, in: size)
-            cloneTarget = point
-            if NSEvent.modifierFlags.contains(.option) || cloneSource == nil {
-                cloneSource = point
-            } else if let source = cloneSource {
-                model.addClone(source: source, target: point, radius: cloneRadius)
+            tools.cloneTarget = point
+            if NSEvent.modifierFlags.contains(.option) || tools.cloneSource == nil {
+                tools.cloneSource = point
+            } else if let source = tools.cloneSource {
+                model.addClone(source: source, target: point, radius: tools.cloneRadius)
             }
         }
     }
 
     private var magnifyGesture: some Gesture {
         MagnifyGesture().onChanged { value in
-            guard !model.isLoading, !cropping, !cloneMode else { return }
+            guard !model.isLoading, !tools.cropping, !tools.cloneMode else { return }
             if magnifyOrigin == nil {
-                model.checkpoint(); model.clearCloneStrokes(); cloneSource = nil; magnifyOrigin = model.edit.zoom
+                model.beginInteraction()
+                model.checkpoint(); model.clearCloneStrokes(); tools.cloneSource = nil; magnifyOrigin = model.edit.zoom
             }
             model.edit.zoom = min(8, max(1, (magnifyOrigin ?? 1) * value.magnification))
-        }.onEnded { _ in magnifyOrigin = nil }
+        }.onEnded { _ in
+            if magnifyOrigin != nil { model.endInteraction() }
+            magnifyOrigin = nil
+        }
     }
 
     private func normalizedPoint(_ point: CGPoint, in size: CGSize) -> CGPoint {
@@ -430,8 +496,9 @@ struct EditorView: View {
             .focused($canvasFocused)
             .onMoveCommand(perform: moveCanvas)
             .onKeyPress(.space) {
-                guard cloneMode else { return .ignored }
-                applyCloneAtTarget()
+                guard tools.cloneMode else { return .ignored }
+                hoverPoint = nil
+                tools.applyCloneAtTarget()
                 return .handled
             }
             .accessibilityElement(children: .ignore)
@@ -441,14 +508,21 @@ struct EditorView: View {
             .accessibilityAction(named: Text("Sposta a destra")) { move(horizontal: 0.01, vertical: 0) }
             .accessibilityAction(named: Text("Sposta in alto")) { move(horizontal: 0, vertical: 0.01) }
             .accessibilityAction(named: Text("Sposta in basso")) { move(horizontal: 0, vertical: -0.01) }
-            .accessibilityAction(named: Text("Scegli sorgente o applica timbro")) { if cloneMode { applyCloneAtTarget() } }
+            .accessibilityAction(named: Text("Scegli sorgente o applica timbro")) {
+                if tools.cloneMode { hoverPoint = nil; tools.applyCloneAtTarget() }
+            }
             .accessibilityIdentifier("image-preview")
     }
 
     private var canvasAccessibilityHint: String {
-        cloneMode
+        tools.cloneMode
             ? L10n.text("Usa le frecce per spostare la destinazione e Spazio per scegliere la sorgente o applicare un timbro. Le coordinate sono disponibili nei controlli del clone.")
             : L10n.text("Usa le frecce o i pulsanti Sposta foto per spostare l’inquadratura. Usa Zoom per ingrandire.")
+    }
+
+    private func move(horizontal: Double, vertical: Double) {
+        hoverPoint = nil
+        tools.move(horizontal: horizontal, vertical: vertical)
     }
 
     private func moveCanvas(_ direction: MoveCommandDirection) {
@@ -460,59 +534,82 @@ struct EditorView: View {
         @unknown default: break
         }
     }
+}
 
-    private func resetView() { editorSignposter.emitEvent("Reset vista"); viewState.resetView(); cropping = false; model.cancelCrop() }
+/// Rettangolo del ritaglio: l'unica vista che si aggiorna a ogni movimento di una maniglia.
+private struct CropOverlayHost: View {
+    @ObservedObject var selection: CropSelectionState
+    let minimum: CGFloat
 
-    private var bottomOriginCropRect: CGRect {
-        CGRect(x: cropRect.minX, y: 1 - cropRect.maxY, width: cropRect.width, height: cropRect.height)
+    var body: some View {
+        CropOverlay(rect: $selection.rect, minimum: minimum)
+    }
+}
+
+// MARK: - Inspector
+
+/// Inspector `Form`: legge `InspectorValues`, che il pan non cambia. Riceve lo strumento
+/// come valore dalla radice, così lo spostamento della vista non lo ricalcola.
+struct EditorInspector: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let model: EditorModel
+    let viewState: EditorViewState
+    @ObservedObject var tools: EditorToolState
+    let tool: EditorTool
+    @StateObject private var slice: ModelSlice<InspectorValues>
+    @State private var showSourceDetails = false
+    @State private var showExportDetails = false
+
+    init(model: EditorModel, viewState: EditorViewState, tools: EditorToolState, tool: EditorTool) {
+        self.model = model
+        self.viewState = viewState
+        _tools = ObservedObject(wrappedValue: tools)
+        self.tool = tool
+        _slice = StateObject(wrappedValue: ModelSlice(model: model, read: InspectorValues.init))
     }
 
-    private func startCropMode(keeping target: EditState? = nil) {
-        resetView(); cloneMode = false; model.beginCrop(keeping: target)
-        cropRect = CGRect(x: model.cropSelection.minX, y: 1-model.cropSelection.maxY, width: model.cropSelection.width, height: model.cropSelection.height)
-        cropping = true
-    }
+    private var state: InspectorValues { slice.values }
+    private var interfaceAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
 
-    // MARK: - Inspector
-
-    private var inspector: some View {
+    var body: some View {
         Form {
             formatSection
-            switch viewState.tool {
+            switch tool {
             case .composition: compositionSection
             case .crop: cropSection
             case .tools: cloneSection
             }
-            if viewState.tool != .tools { guidesSection }
+            if tool != .tools { guidesSection }
             exportSection
         }
         .formStyle(.grouped)
-        .animation(interfaceAnimation, value: cloneMode)
-        .animation(interfaceAnimation, value: model.edit.cloneStrokes.isEmpty)
+        .animation(interfaceAnimation, value: tools.cloneMode)
+        .animation(interfaceAnimation, value: state.cloneStrokeCount == 0)
     }
 
     private var formatSection: some View {
         Section(L10n.text("Formato social")) {
-            LabeledContent(L10n.text("Piattaforma"), value: L10n.text(model.preset.platform.rawValue))
-            LabeledContent(L10n.text("Dimensioni"), value: model.preset.sizeDescription)
+            LabeledContent(L10n.text("Piattaforma"), value: L10n.text(state.preset.platform.rawValue))
+            LabeledContent(L10n.text("Dimensioni"), value: state.preset.sizeDescription)
             DisclosureGroup(L10n.text("Fonte del formato"), isExpanded: $showSourceDetails) {
-                Text(model.preset.referenceNote).font(.callout)
-                Text(model.preset.verificationNote).font(.caption).foregroundStyle(.secondary)
-                Link(L10n.text("Specifiche della piattaforma ↗"), destination: model.preset.referenceURL)
+                Text(state.preset.referenceNote).font(.callout)
+                Text(state.preset.verificationNote).font(.caption).foregroundStyle(.secondary)
+                Link(L10n.text("Specifiche della piattaforma ↗"), destination: state.preset.referenceURL)
             }
         }
     }
 
     private var straightenAdjustment: some View {
-        PrecisionAdjustment(title: L10n.text("Livella"), value: model.edit.straightenDegrees, range: -45...45, step: 0.1, initial: 0, digits: 1, unit: "°", update: model.setStraighten)
+        PrecisionAdjustment(title: L10n.text("Livella"), value: state.straighten, range: -45...45, step: 0.1, initial: 0, digits: 1, unit: "°",
+                            update: model.setStraighten, begin: model.beginInteraction, end: model.endInteraction)
     }
 
     @ViewBuilder private var autoLevelControls: some View {
-        Button(model.isAutoLeveling ? L10n.text("Analisi…") : L10n.text("Autolivella"), systemImage: "level", action: model.autoLevel)
-            .disabled(model.isAutoLeveling || model.isLoading)
+        Button(state.isAutoLeveling ? L10n.text("Analisi…") : L10n.text("Autolivella"), systemImage: "level", action: model.autoLevel)
+            .disabled(state.isAutoLeveling || state.isLoading)
             .accessibilityIdentifier("auto-level")
             .help(L10n.text("Stima l’orizzonte sul Mac. Controlla il risultato; puoi annullare con ⌘Z."))
-        if let message = model.autoLevelMessage {
+        if let message = state.autoLevelMessage {
             Text(message).font(.caption).foregroundStyle(.secondary)
                 .accessibilityIdentifier("auto-level-result")
         }
@@ -520,15 +617,16 @@ struct EditorView: View {
 
     private var compositionSection: some View {
         Section(L10n.text("Inquadratura")) {
-            PrecisionAdjustment(title: L10n.text("Zoom"), value: model.edit.zoom, range: 1...8, step: 0.01, initial: 1, digits: 0, unit: "×", update: model.setZoom)
+            PrecisionAdjustment(title: L10n.text("Zoom"), value: state.zoom, range: 1...8, step: 0.01, initial: 1, digits: 0, unit: "×",
+                                update: model.setZoom, begin: model.beginInteraction, end: model.endInteraction)
             straightenAdjustment
             autoLevelControls
             DisclosureGroup(L10n.text("Sposta foto")) {
                 HStack {
-                    Button(L10n.text("Sposta a sinistra"), systemImage: "arrow.left") { move(horizontal: -0.01, vertical: 0) }
-                    Button(L10n.text("Sposta a destra"), systemImage: "arrow.right") { move(horizontal: 0.01, vertical: 0) }
-                    Button(L10n.text("Sposta in alto"), systemImage: "arrow.up") { move(horizontal: 0, vertical: 0.01) }
-                    Button(L10n.text("Sposta in basso"), systemImage: "arrow.down") { move(horizontal: 0, vertical: -0.01) }
+                    Button(L10n.text("Sposta a sinistra"), systemImage: "arrow.left") { tools.move(horizontal: -0.01, vertical: 0) }
+                    Button(L10n.text("Sposta a destra"), systemImage: "arrow.right") { tools.move(horizontal: 0.01, vertical: 0) }
+                    Button(L10n.text("Sposta in alto"), systemImage: "arrow.up") { tools.move(horizontal: 0, vertical: 0.01) }
+                    Button(L10n.text("Sposta in basso"), systemImage: "arrow.down") { tools.move(horizontal: 0, vertical: -0.01) }
                 }
                 .labelStyle(.iconOnly)
                 Text("Passi dell’1% della tela. Puoi anche trascinare la foto o usare le frecce quando l’anteprima ha il focus.")
@@ -537,7 +635,7 @@ struct EditorView: View {
             Button(L10n.text("Azzera modifiche"), systemImage: "arrow.counterclockwise", action: model.reset)
                 .help(L10n.text("Ripristina l’inquadratura iniziale ed elimina i timbri. Puoi annullare con ⌘Z."))
         }
-        .disabled(editingDisabled)
+        .disabled(state.editingDisabled)
     }
 
     private var cropSection: some View {
@@ -546,100 +644,97 @@ struct EditorView: View {
             autoLevelControls
             HStack {
                 Spacer()
-                Button(L10n.text("Annulla")) { cropping = false; model.cancelCrop(); viewState.tool = .composition }
+                Button(L10n.text("Annulla"), action: tools.cancelCrop)
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.text("Applica")) {
-                    model.applyCrop(bottomOriginCropRect)
-                    cropping = false; viewState.tool = .composition
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.cropPreview == nil)
+                Button(L10n.text("Applica"), action: tools.applyCrop)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!state.hasCropPreview)
             }
         }
-        .disabled(editingDisabled)
+        .disabled(state.editingDisabled)
     }
 
     private var guidesSection: some View {
         Section(L10n.text("Guide")) {
-            Picker(L10n.text("Griglia"), selection: $model.gridStyle) {
+            Picker(L10n.text("Griglia"), selection: model.binding(\.gridStyle)) {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
             .accessibilityIdentifier("composition-grid")
-            if model.showGrid {
+            if state.gridStyle != .none {
                 LabeledContent(L10n.text("Opacità griglia")) {
-                    ResettableSlider(value: $model.gridOpacity, range: 0.2...1, initial: 0.75)
+                    ResettableSlider(value: model.binding(\.gridOpacity), range: 0.2...1, initial: 0.75)
                         .accessibilityLabel(L10n.text("Opacità griglia"))
                 }
             }
-            if model.preset.id == "youtube-banner" || model.preset.id.hasSuffix("-profile") {
-                Toggle(L10n.text("Guide della destinazione"), isOn: $model.showDestinationGuides)
+            if state.preset.id == "youtube-banner" || state.preset.id.hasSuffix("-profile") {
+                Toggle(L10n.text("Guide della destinazione"), isOn: model.binding(\.showDestinationGuides))
                     .help(L10n.text("Mostra guide indicative del ritaglio. Non vengono esportate."))
             }
         }
-        .disabled(editingDisabled)
+        .disabled(state.editingDisabled)
     }
 
     private var cloneSection: some View {
         Section(L10n.text("Timbro clone")) {
-            Toggle(isOn: $cloneMode) {
+            Toggle(isOn: $tools.cloneMode) {
                 Label { Text("Strumento clone") } icon: { CloneToolIcon().frame(width: 16, height: 16) }
             }
             .help(L10n.text("Strumento clone"))
             .accessibilityIdentifier("clone-mode")
-            if cloneMode {
-                Text(cloneSource == nil ? L10n.text("Fai clic nella foto per scegliere la sorgente.") : L10n.text("Fai clic sull’area da coprire. Tieni premuto Opzione e fai clic per cambiare sorgente."))
+            if tools.cloneMode {
+                Text(tools.cloneSource == nil ? L10n.text("Fai clic nella foto per scegliere la sorgente.") : L10n.text("Fai clic sull’area da coprire. Tieni premuto Opzione e fai clic per cambiare sorgente."))
                     .font(.callout).foregroundStyle(.secondary)
                 LabeledContent(L10n.text("Raggio del timbro")) {
                     HStack {
-                        ResettableSlider(value: $cloneRadius, range: 0.005...0.15, initial: 0.035)
+                        ResettableSlider(value: $tools.cloneRadius, range: 0.005...0.15, initial: 0.035)
                             .accessibilityLabel(L10n.text("Raggio del timbro"))
-                        Text(cloneRadius.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
+                        Text(tools.cloneRadius.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
                     }
                 }
                 Text("Percentuale del lato corto dell’immagine.").font(.caption).foregroundStyle(.secondary)
-                Button(L10n.text("Cambia sorgente")) { cloneSource = nil }
-                    .disabled(cloneSource == nil)
+                Button(L10n.text("Cambia sorgente")) { tools.cloneSource = nil }
+                    .disabled(tools.cloneSource == nil)
                 DisclosureGroup(L10n.text("Posizione del timbro")) {
                     Text("Coordinate in percentuale, dall’angolo in basso a sinistra.").font(.caption).foregroundStyle(.secondary)
-                    coordinateFields(title: L10n.text("Destinazione"), point: $cloneTarget)
-                    if let source = cloneSource {
-                        coordinateFields(title: L10n.text("Sorgente"), point: Binding(get: { source }, set: { cloneSource = $0 }))
+                    coordinateFields(title: L10n.text("Destinazione"), point: $tools.cloneTarget)
+                    if let source = tools.cloneSource {
+                        coordinateFields(title: L10n.text("Sorgente"), point: Binding(get: { source }, set: { tools.cloneSource = $0 }))
                     }
                     HStack {
-                        Button(L10n.text("Usa destinazione come sorgente")) { cloneSource = cloneTarget }
-                        Button(L10n.text("Applica timbro")) { applyCloneAtTarget() }.disabled(cloneSource == nil)
+                        Button(L10n.text("Usa destinazione come sorgente")) { tools.cloneSource = tools.cloneTarget }
+                        Button(L10n.text("Applica timbro"), action: tools.applyCloneAtTarget).disabled(tools.cloneSource == nil)
                     }
                 }
             }
-            if !model.edit.cloneStrokes.isEmpty {
-                Button(L10n.format("Elimina timbri (%d)", model.edit.cloneStrokes.count)) { model.checkpoint(); model.clearCloneStrokes() }
+            if state.cloneStrokeCount > 0 {
+                Button(L10n.format("Elimina timbri (%d)", state.cloneStrokeCount)) { model.checkpoint(); model.clearCloneStrokes() }
             }
             Text("Cambiare inquadratura o formato elimina i timbri. Premi ⌘Z per annullare la modifica e recuperarli.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .disabled(editingDisabled)
+        .disabled(state.editingDisabled)
     }
 
     private var exportSection: some View {
         Section {
-            Picker(L10n.text("Nitidezza schermo"), selection: Binding(get: { model.edit.outputSharpening }, set: model.setSharpening)) {
+            Picker(L10n.text("Nitidezza schermo"), selection: Binding(get: { state.sharpening }, set: model.setSharpening)) {
                 Text("Nessuna").tag(OutputSharpening.none)
                 Text("Bassa").tag(OutputSharpening.low)
                 Text("Standard").tag(OutputSharpening.standard)
                 Text("Alta").tag(OutputSharpening.high)
             }
-            .disabled(editingDisabled)
-            Picker(L10n.text("Formato file"), selection: $model.png) {
+            .disabled(state.editingDisabled)
+            Picker(L10n.text("Formato file"), selection: model.binding(\.png)) {
                 Text("JPEG").tag(false)
                 Text("PNG").tag(true)
             }
             .pickerStyle(.segmented)
-            if !model.png {
+            if !state.png {
                 LabeledContent(L10n.text("Qualità JPEG")) {
                     HStack {
-                        ResettableSlider(value: $model.jpegQuality, range: 0.6...1, initial: 0.95)
+                        ResettableSlider(value: model.binding(\.jpegQuality), range: 0.6...1, initial: 0.95)
                             .accessibilityLabel(L10n.text("Qualità JPEG"))
-                        Text(model.jpegQuality.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                        Text(state.jpegQuality.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
                     }
                 }
             }
@@ -652,26 +747,6 @@ struct EditorView: View {
         } footer: {
             Text("L’originale resta intatto. Le modifiche restano in memoria finché sostituisci il set o chiudi l’app.")
                 .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func move(horizontal: Double, vertical: Double) {
-        guard !model.isLoading else { return }
-        hoverPoint = nil
-        if cloneMode {
-            cloneTarget = CGPoint(x: min(1, max(0, cloneTarget.x + horizontal)), y: min(1, max(0, cloneTarget.y + vertical)))
-        } else {
-            model.nudge(horizontal: horizontal, vertical: vertical)
-        }
-    }
-
-    private func applyCloneAtTarget() {
-        guard !model.isLoading else { return }
-        hoverPoint = nil
-        if let source = cloneSource {
-            model.addClone(source: source, target: cloneTarget, radius: cloneRadius)
-        } else {
-            cloneSource = cloneTarget
         }
     }
 
@@ -698,6 +773,8 @@ struct EditorView: View {
 }
 
 /// Sliders keep one undo step per drag; typed values and buttons are discrete edits.
+/// `begin`/`end` delimitano il trascinamento dello slider: la miniatura della pellicola si
+/// aggiorna solo alla fine.
 private struct PrecisionAdjustment: View {
     let title: String
     let value: Double
@@ -707,6 +784,8 @@ private struct PrecisionAdjustment: View {
     let digits: Int
     let unit: String
     let update: (Double, Bool) -> Bool
+    var begin: () -> Void = {}
+    var end: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -724,7 +803,8 @@ private struct PrecisionAdjustment: View {
             HStack(spacing: 6) {
                 Button { _ = update(value - step, true) } label: { Image(systemName: "minus") }
                     .accessibilityLabel(L10n.format("Riduci %@", title)).disabled(value <= range.lowerBound)
-                ResettableSlider(value: Binding(get: { value }, set: { _ = update($0, false) }), range: range, initial: initial, begin: {}, checkpoint: { _ = update($0, true) })
+                ResettableSlider(value: Binding(get: { value }, set: { _ = update($0, false) }), range: range, initial: initial,
+                                 begin: begin, checkpoint: { _ = update($0, true) }, end: end)
                     .accessibilityLabel(title)
                 Button { _ = update(value + step, true) } label: { Image(systemName: "plus") }
                     .accessibilityLabel(L10n.format("Aumenta %@", title)).disabled(value >= range.upperBound)
