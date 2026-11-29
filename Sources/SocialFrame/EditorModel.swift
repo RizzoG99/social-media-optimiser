@@ -2,6 +2,11 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import SocialCore
+import os
+
+/// Punti di interesse per Instruments (Time Profiler, SwiftUI): eventi di trascinamento,
+/// fotogrammi mostrati, miniature della pellicola e cambio foto. Costo trascurabile senza registrazione.
+let editorSignposter = OSSignposter(subsystem: "it.socialframe", category: .pointsOfInterest)
 
 @MainActor
 final class EditorModel: ObservableObject {
@@ -258,6 +263,7 @@ final class EditorModel: ObservableObject {
     /// lasciata. Nessuna conferma: nulla va perso.
     func select(_ id: PhotoItem.ID) {
         guard id != selectedItemID, let item = items.first(where: { $0.id == id }) else { return }
+        editorSignposter.emitEvent("Selezione foto")
         selectTask?.cancel()
         isLoading = true
         status = L10n.format("Apertura di %@…", item.url.lastPathComponent)
@@ -312,6 +318,7 @@ final class EditorModel: ObservableObject {
         preservedSnapshot = item.preservedSnapshot
         exportedSnapshot = item.exportedSnapshot
         preview = nil
+        editorSignposter.emitEvent("Anteprima vuota")
         autoLevelMessage = nil
         status = L10n.format("Originale caricato · %@", imageDescription)
         requestPreview()
@@ -491,6 +498,7 @@ final class EditorModel: ObservableObject {
 
     func pan(from origin: EditState, translationX: Double, translationY: Double) {
         guard !isLoading, let document else { return }
+        editorSignposter.emitEvent("Pan")
         if let panned = try? renderer.panned(document: document, preset: preset, edit: origin,
                                             translationX: translationX, translationY: translationY) {
             edit = panned
@@ -563,6 +571,8 @@ final class EditorModel: ObservableObject {
                 let maxPixelSize: Int? = fullResolutionPreview ? nil : 1400
                 do {
                     let (image, thumbnail) = try await Task.detached(priority: .userInitiated) { () throws -> (CGImage, CGImage?) in
+                        let interval = editorSignposter.beginInterval("Rendering")
+                        defer { editorSignposter.endInterval("Rendering", interval) }
                         let image = try renderer.render(document: document, preset: preset, edit: edit, maxPixelSize: maxPixelSize, allowProxy: true)
                         return (image, PhotoImport.thumbnail(from: image))
                     }.value
@@ -570,9 +580,11 @@ final class EditorModel: ObservableObject {
                     // a frame from a different document or preset is never shown.
                     if self.document === document, self.preset == preset {
                         preview = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+                        editorSignposter.emitEvent("Fotogramma")
                         // La miniatura della pellicola segue l'ultimo frame mostrato.
                         if revision == requestedRevision, let thumbnail, let index = selectedIndex {
                             items[index].thumbnail = NSImage(thumbnail: thumbnail)
+                            editorSignposter.emitEvent("Miniatura")
                         }
                     }
                 } catch {
