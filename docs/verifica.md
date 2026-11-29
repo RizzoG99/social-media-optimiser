@@ -70,9 +70,10 @@ Copia `it.socialframe.perf.after`, build finale, set di quattro foto (due JPG e 
 - Strumenti ▸ Clone: sorgente e timbro con clic sulla foto, cerchio del raggio visibile, "Delete Stamps (1)".
 - File ▸ Export… nel pannello nativo: `~/Documents/socialframe-issue11-check.jpg`, `sips` **1080×1080, sRGB IEC61966-2.1**; badge "esportata" nella pellicola.
 - Immagine ▸ Ruota 90° (timbri azzerati) e Immagine ▸ Rimuovi dal set: compare la conferma per modifiche non esportate; Annulla la chiude.
-- Con il set aperto, `open -a` con un altro JPG e un file non immagine: compare la domanda Aggiungi al set / Sostituisci il set / Annulla. Lo schermo si è bloccato prima della scelta: esito dell'aggiunta e messaggio d'errore del file non leggibile **non verificati**.
+- Con il set aperto, `open -a` con un altro JPG e un file non immagine: compare la domanda Aggiungi al set / Sostituisci il set / Annulla. Aggiungi al set porta il set a cinque foto e apre la nuova; l'avviso riporta "1 file not imported: rotto.jpg: Unable to read the image." e si chiude con OK.
+- File ▸ Export All…: il pannello di scelta della cartella si apre con il messaggio "Export 5 photos…", ma in background i clic non selezionano la cartella di prova (`~/Documents/socialframe-issue11-tutte`, con un file omonimo già presente) e il controllo a schermo intero non è stato concesso: domanda dei conflitti ed esportazione **non verificate** nell'interfaccia (coperte dai test di `ExportPlan`). Il pannello è rimasto aperto quando lo schermo si è bloccato.
 
-Non provati: trascinamento di file sul canvas, Esporta tutto con conflitti, avvio di Autolivella durante una modifica, VoiceOver.
+Non provati: trascinamento di file sul canvas, Esporta tutto con conflitti (sopra), avvio di Autolivella durante una modifica, VoiceOver.
 
 ### Automatici e build
 
