@@ -55,9 +55,24 @@ L'app possiede il model senza osservarlo; radice, inspector, pellicola e barra d
 | Miniature assegnate | 6, una per trascinamento | 4, una per trascinamento |
 | Hitch (template SwiftUI, RAF, sei trascinamenti) | — | 56, totale 529 ms, max 17 ms |
 
-Cambio foto dopo la correzione: **non ancora misurato nell'app reale** (schermo bloccato durante la sessione). Il comportamento è coperto dal test del model; misura e collaudo da completare prima della PR.
+Cambio foto dopo la correzione (Time Profiler, JPG→RAF, RAF→JPG, JPG→RAF): nessun evento `Anteprima vuota`; dalla fine della decodifica il canvas mostra la miniatura della foto scelta per 214–243 ms, poi il primo fotogramma (prima: canvas vuoto per 273–323 ms). Quel tempo è un costo unico del cambio foto, non per evento: il main thread è occupato dall'aggiornamento dell'interfaccia per il nuovo stato (circa 110 ms di transazione SwiftUI, più toolbar e commit), mentre il rendering dura pochi millisecondi. Durante la decodifica RAF (1,0–1,3 s) resta visibile l'immagine precedente, come prima. Per cambio 2 `resetView` e nessuna riscrittura di `fittedViewScale`.
 
 Il numero di eventi è quadruplicato perché il main thread, libero, riceve tutti gli eventi del trascinamento sintetico invece di accorparli. Il lavoro rimasto per fotogramma è soprattutto layout e commit del canvas (circa 8 ms per evento); restano piccole quote di `ScrollView` (~27 ms) e unione delle preferenze della toolbar (~11 ms) sull'intero trascinamento. La riga RAF "prima" del template SwiftUI è a zoom 100% (proxy), non 229%: confrontare i RAF solo sulle righe Time Profiler.
+
+### App reale
+
+Copia `it.socialframe.perf.after`, build finale, set di quattro foto (due JPG e due RAF da 26 MP), interfaccia in inglese. Azioni tramite computer use in background; non è un XCUITest.
+
+- Trascinamento a 229%: l'inquadratura segue; a gesto concluso la cella attiva della pellicola mostra la nuova inquadratura e il badge "modificata".
+- Modifica ▸ Annulla due volte: inquadratura e zoom tornano al 100%, il campo dell'inspector segue; Ripristina riporta 229% e la miniatura.
+- Sidebar ▸ Square Post: sottotitolo "Square Post · 1080 × 1080", canvas quadrato, cella della pellicola da 63 a 76 pt.
+- Ritaglia: contesto allargato, maniglia in basso a destra trascinata, Applica → zoom 183% con l'area scelta, ritorno a Inquadratura. La griglia resta sull'intera tela e non segue il rettangolo: difetto noto #10, non toccato qui.
+- Strumenti ▸ Clone: sorgente e timbro con clic sulla foto, cerchio del raggio visibile, "Delete Stamps (1)".
+- File ▸ Export… nel pannello nativo: `~/Documents/socialframe-issue11-check.jpg`, `sips` **1080×1080, sRGB IEC61966-2.1**; badge "esportata" nella pellicola.
+- Immagine ▸ Ruota 90° (timbri azzerati) e Immagine ▸ Rimuovi dal set: compare la conferma per modifiche non esportate; Annulla la chiude.
+- Con il set aperto, `open -a` con un altro JPG e un file non immagine: compare la domanda Aggiungi al set / Sostituisci il set / Annulla. Lo schermo si è bloccato prima della scelta: esito dell'aggiunta e messaggio d'errore del file non leggibile **non verificati**.
+
+Non provati: trascinamento di file sul canvas, Esporta tutto con conflitti, avvio di Autolivella durante una modifica, VoiceOver.
 
 ### Automatici e build
 
