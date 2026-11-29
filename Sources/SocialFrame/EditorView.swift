@@ -257,8 +257,8 @@ struct EditorView: View {
                 accessibleCanvas(image: cropping ? (model.cropPreview ?? image) : image, size: size, container: proxy.size)
                     .offset(viewState.viewOffset)
                     .overlay { if cropping, model.cropPreview != nil { CropOverlay(rect: $cropRect, minimum: model.minimumCropSide).frame(width: size.width, height: size.height).position(x: proxy.size.width / 2, y: proxy.size.height / 2) } }
-                    .onAppear { viewState.fittedViewScale = fitScale }
-                    .onChange(of: fitScale) { _, scale in viewState.fittedViewScale = scale }
+                    .onAppear { editorSignposter.emitEvent("Scala adattata"); viewState.fittedViewScale = fitScale }
+                    .onChange(of: fitScale) { _, scale in editorSignposter.emitEvent("Scala adattata"); viewState.fittedViewScale = scale }
             }
             .transition(reduceMotion ? .identity : .opacity)
         } else {
@@ -461,7 +461,7 @@ struct EditorView: View {
         }
     }
 
-    private func resetView() { viewState.resetView(); cropping = false; model.cancelCrop() }
+    private func resetView() { editorSignposter.emitEvent("Reset vista"); viewState.resetView(); cropping = false; model.cancelCrop() }
 
     private var bottomOriginCropRect: CGRect {
         CGRect(x: cropRect.minX, y: 1 - cropRect.maxY, width: cropRect.width, height: cropRect.height)
