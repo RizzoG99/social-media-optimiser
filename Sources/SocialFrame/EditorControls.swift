@@ -104,10 +104,15 @@ struct CloneToolIcon: Shape {
     }
 }
 
+/// Selezione del ritaglio sopra il contesto: oscuramento esterno, griglia di composizione
+/// dentro la selezione (#10), trascinamento interno per spostarla (#14) e 8 maniglie.
 struct CropOverlay: View {
     @Binding var rect: CGRect
     let minimum: CGFloat
+    var grid: CompositionGrid = .none
+    var gridOpacity: Double = 0.75
     @State private var origin: CGRect?
+    @State private var moveOrigin: CGRect?
     var body: some View {
         GeometryReader { proxy in
             let s = proxy.size
@@ -115,6 +120,31 @@ struct CropOverlay: View {
                 p.addRect(CGRect(origin: .zero, size: s))
                 p.addRect(CGRect(x: rect.minX * s.width, y: rect.minY * s.height, width: rect.width * s.width, height: rect.height * s.height))
             }.fill(.black.opacity(0.55), style: FillStyle(eoFill: true)).allowsHitTesting(false)
+            if grid != .none {
+                // Stesso tratto di F-10: chiaro con bordo scuro. Solo presentazione, mai esportata.
+                Canvas { context, size in
+                    var path = Path()
+                    for line in grid.lines(in: rect) {
+                        path.move(to: CGPoint(x: line.start.x * size.width, y: line.start.y * size.height))
+                        path.addLine(to: CGPoint(x: line.end.x * size.width, y: line.end.y * size.height))
+                    }
+                    context.stroke(path, with: .color(.black.opacity(gridOpacity * 0.65)), lineWidth: 1.8)
+                    context.stroke(path, with: .color(.white.opacity(gridOpacity)), lineWidth: 0.65)
+                }
+                .allowsHitTesting(false)
+            }
+            // Area interna: trascinarla sposta la selezione senza uscire dal ritaglio.
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .frame(width: rect.width * s.width, height: rect.height * s.height)
+                .position(x: rect.midX * s.width, y: rect.midY * s.height)
+                .gesture(DragGesture(minimumDistance: 1).onChanged { v in
+                    if moveOrigin == nil { moveOrigin = rect }
+                    guard let o = moveOrigin else { return }
+                    NSCursor.closedHand.set()
+                    rect = CropSelectionGeometry.moved(o, dx: v.translation.width / s.width, dy: v.translation.height / s.height)
+                }.onEnded { _ in moveOrigin = nil; NSCursor.openHand.set() })
+                .onHover { inside in (inside ? NSCursor.openHand : NSCursor.arrow).set() }
+                .accessibilityLabel(Text("Selezione ritaglio"))
             Rectangle().stroke(.white, lineWidth: 1)
                 .frame(width: rect.width * s.width, height: rect.height * s.height)
                 .position(x: rect.midX * s.width, y: rect.midY * s.height).allowsHitTesting(false)

@@ -97,7 +97,7 @@ struct EditorCommands: Commands {
                 Text("Grigio").tag("gray")
                 Text("Nero").tag("black")
             }
-            Picker("Griglia", selection: Binding(get: { state.gridStyle }, set: { model.gridStyle = $0 })) {
+            Picker("Griglia del ritaglio", selection: Binding(get: { state.gridStyle }, set: { model.gridStyle = $0 })) {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
             Divider()

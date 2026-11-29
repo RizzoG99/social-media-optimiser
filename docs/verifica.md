@@ -1,5 +1,17 @@
 # Verifica della versione 0.1
 
+## Ritaglio: griglia nella selezione, solo in Ritaglia, selezione spostabile (#10, #13, #14) — 29 novembre 2026
+
+Modifiche: `CompositionGrid.lines(in:)` porta le linee dentro la selezione; `CropOverlay` le disegna con lo stile di F-10 sopra il contesto e accetta il trascinamento interno, che sposta la selezione con `CropSelectionGeometry.moved` (clamp nel contesto, che non ha bordi vuoti). Le frecce e le azioni accessibili del canvas spostano la selezione dell'1% durante il ritaglio. La griglia non è più disegnata sul canvas negli altri strumenti (`EditorViewState.showsCompositionGrid`); il selettore e l'opacità sono nella sezione Ritaglia dell'inspector, il menu è Vista › Griglia del ritaglio. La sezione Guide resta solo per i formati con guide della destinazione.
+
+### Automatici e build
+
+`swift test --enable-code-coverage`: **81 test passati**. Nuovi in `CropInteractionTests`: linee della griglia nelle coordinate della selezione (terzi, diagonali, nessun punto fuori); spostamento con clamp e dimensione invariata; griglia visibile solo con Ritaglia; selezione spostata fino al bordo con le frecce → Applica cambia il pan e non lo zoom, un solo annulla torna all'inquadratura precedente e ripristina riapplica; selezione tutta a destra simmetrica a quella tutta a sinistra; Annulla scarta lo spostamento. `./scripts/build-app.sh` riuscito.
+
+### App reale
+
+Copia `it.socialframe.perf.after` con questa build. Osservato: in Inquadratura nessuna griglia con Regola dei terzi scelta e nessuna sezione Guide per Post verticale. Il resto del collaudo (maniglie, trascinamento interno, frecce, cursori, Applica/Annulla, export) **non ancora eseguito**: lo schermo si è bloccato.
+
 ## Prestazioni: trascinamento e cambio foto (#11, ADR-016) — 29 novembre 2026
 
 ### Metodo

@@ -36,6 +36,9 @@ final class EditorViewState: ObservableObject {
     static let zoomSteps: [Double] = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
 
     var currentScale: Double { viewAt100 ? viewScale : fittedViewScale }
+    /// La griglia di composizione serve a scegliere il ritaglio: compare solo in Ritaglia,
+    /// dentro la selezione (#13). Tipo e opacità restano memorizzati negli altri strumenti.
+    func showsCompositionGrid(_ style: CompositionGrid) -> Bool { tool == .crop && style != .none }
     var canZoomIn: Bool { currentScale < Self.zoomSteps.last! - 0.001 }
     var canZoomOut: Bool { currentScale > Self.zoomSteps.first! + 0.001 }
 

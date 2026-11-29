@@ -36,4 +36,24 @@ enum CompositionGrid: String, CaseIterable, Identifiable {
              Line(start: CGPoint(x: 0, y: value), end: CGPoint(x: 1, y: value))]
         }
     }
+
+    /// Le stesse linee dentro `rect`, normalizzato con origine in alto a sinistra. Nel
+    /// ritaglio la griglia segue la selezione, non il contesto più ampio (#10).
+    func lines(in rect: CGRect) -> [Line] {
+        func map(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: rect.minX + point.x * rect.width, y: rect.minY + point.y * rect.height)
+        }
+        return lines.map { Line(start: map($0.start), end: map($0.end)) }
+    }
+}
+
+/// Spostamento della selezione del ritaglio (#14), in coordinate normalizzate del contesto
+/// con origine in alto a sinistra. Il contesto è già l'area più ampia senza bordi vuoti:
+/// tenere la selezione al suo interno basta a non scoprire bordi.
+enum CropSelectionGeometry {
+    static func moved(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+        let x = min(max(0, rect.minX + dx), max(0, 1 - rect.width))
+        let y = min(max(0, rect.minY + dy), max(0, 1 - rect.height))
+        return CGRect(x: x, y: y, width: rect.width, height: rect.height)
+    }
 }

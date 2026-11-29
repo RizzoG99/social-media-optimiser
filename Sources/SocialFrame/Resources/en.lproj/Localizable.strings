@@ -189,3 +189,6 @@
 "Sostituisci il set" = "Replace Set";
 "Trascina qui una o più foto oppure aprile dal Mac.\nScegli un formato e trova la tua inquadratura." = "Drag one or more photos here or open them from your Mac.\nChoose a format and find your composition.";
 "Uscire senza esportare?" = "Quit without exporting?";
+"Griglia del ritaglio" = "Crop Grid";
+"Selezione ritaglio" = "Crop Selection";
+"Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%." = "Drag inside the selection to move it; the arrow keys move it by 1%.";
