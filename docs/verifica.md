@@ -10,7 +10,18 @@ Modifiche: `CompositionGrid.lines(in:)` porta le linee dentro la selezione; `Cro
 
 ### App reale
 
-Copia `it.socialframe.perf.after` con questa build. Osservato: in Inquadratura nessuna griglia con Regola dei terzi scelta e nessuna sezione Guide per Post verticale. Il resto del collaudo (maniglie, trascinamento interno, frecce, cursori, Applica/Annulla, export) **non ancora eseguito**: lo schermo si è bloccato.
+Copia `it.socialframe.perf.after` con questa build, `DSCF0898.JPG` 6240×4160, Post verticale, zoom 207%. Azioni con computer use in background; non è un XCUITest.
+
+- Inquadratura: nessuna griglia con Regola dei terzi scelta; nessuna sezione Guide per Post verticale.
+- Ritaglia: griglia dei terzi solo dentro la selezione; nella sezione Ritaglia dell'inspector selettore Griglia, Opacità griglia e l'indicazione per spostare.
+- Trascinamento dentro la selezione verso l'alto a sinistra: la selezione segue e si ferma al bordo sinistro del contesto; la griglia la segue.
+- Maniglia in basso a destra trascinata verso l'esterno: la selezione si allarga a rapporto fisso, griglia ridisegnata.
+- Clic sul canvas fuori dalla selezione e cinque volte freccia destra: la selezione si sposta di circa il 5% della larghezza del contesto.
+- Applica: zoom 168%, l'inquadratura corrisponde all'area selezionata, ritorno a Inquadratura senza griglia. Modifica ▸ Annulla una volta: 207% e inquadratura precedente. Ripristina riapplica.
+- Di nuovo Ritaglia, selezione trascinata, Esc: torna a Inquadratura con l'inquadratura invariata.
+- File ▸ Export… in `~/Documents/socialframe-ritaglio-check.jpg`: `sips` **1080×1350, sRGB IEC61966-2.1**; l'immagine riproduce l'inquadratura spostata e non contiene linee di griglia.
+
+Non verificati: guide della destinazione in Inquadratura con Profilo o banner YouTube (lo schermo si è bloccato; il codice che le disegna non è cambiato, la sezione Guide resta solo per quei formati), cursori a mano e di ridimensionamento a schermo (i cursori non compaiono negli screenshot in background), maniglie di lato, VoiceOver sull'area della selezione.
 
 ## Prestazioni: trascinamento e cambio foto (#11, ADR-016) — 29 novembre 2026
 
