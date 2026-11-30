@@ -71,7 +71,7 @@ La shell segue le HIG macOS e “Adopting Liquid Glass” (ADR-013, che sostitui
 - **Inspector:** `Form` raggruppato con sezioni Formato social, strumento attivo, Guide ed Esportazione; ogni controllo ha un’etichetta, i pulsanti hanno stile standard e larghezza naturale.
 - **Barra di stato:** solo testo breve (esito dell’operazione, scala della vista, sRGB), nessun controllo.
 - Gruppi social espandibili indipendenti; all’avvio è aperto solo il gruppo del formato selezionato, perché la selezione resti visibile. Chiudere un gruppo conserva il formato selezionato.
-- Sfondo del canvas bianco, grigio (iniziale) o nero, selezionabile dal menu Vista › Sfondo. Scelta conservata nelle preferenze e mai esportata.
+- Sfondo del canvas bianco, grigio (iniziale) o nero, selezionabile dal menu Vista › Sfondo e dal menu contestuale del canvas (clic destro su foto o sfondo). Le due vie scrivono la stessa preferenza; scelta conservata e mai esportata.
 - Ritaglio con otto maniglie, rapporto del preset fisso, selezione provvisoria spostabile (trascinamento interno con cursore a mano, frecce) e Applica/Annulla (Invio/Esc). Il contesto mostra un’inquadratura più ampia quando possibile, entro il riempimento senza bordi vuoti; le modifiche geometriche restano annullabili e invalidano i timbri soltanto all’applicazione.
 - Doppio clic foto: Adatta/100% dei pixel esportati, distinto dallo zoom di composizione. Spazio+trascinamento sposta la vista al 100%; il normale trascinamento sposta l’inquadratura.
 - Adatta alla finestra, Dimensioni reali, Ingrandisci e Riduci sono comandi del menu Vista con scorciatoia; la barra di stato mostra solo la scala corrente. L’ingresso in Ritaglia è nel selettore dello strumento in toolbar e nel menu Immagine.

@@ -14,6 +14,41 @@ enum EditorTool: Int, CaseIterable, Identifiable {
     }
 }
 
+/// Colore dietro la foto nel canvas. Solo presentazione: non entra mai nell'export.
+/// Vista › Sfondo e il menu contestuale del canvas scrivono la stessa preferenza; i valori
+/// grezzi sono quelli già salvati dalle versioni precedenti e non vanno rinominati.
+enum CanvasBackground: String, CaseIterable, Identifiable {
+    case white, gray, black
+    static let storageKey = "canvasBackground"
+    static let standard = CanvasBackground.gray
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .white: return L10n.text("Bianco")
+        case .gray: return L10n.text("Grigio")
+        case .black: return L10n.text("Nero")
+        }
+    }
+    var color: Color {
+        switch self {
+        case .white: return .white
+        case .gray: return Color(white: 0.45)
+        case .black: return .black
+        }
+    }
+}
+
+/// Selettore dello sfondo, uguale nella barra dei menu e nel menu contestuale del canvas.
+struct CanvasBackgroundPicker: View {
+    @AppStorage(CanvasBackground.storageKey) private var background = CanvasBackground.standard
+
+    var body: some View {
+        Picker("Sfondo", selection: $background) {
+            ForEach(CanvasBackground.allCases) { option in Text(option.title).tag(option) }
+        }
+    }
+}
+
 /// Stato di presentazione condiviso tra finestra e barra dei menu.
 /// Non fa parte di `EditState`: non entra in cronologia, snapshot o export.
 @MainActor
