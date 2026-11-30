@@ -1,5 +1,29 @@
 # Verifica della versione 0.1
 
+## Ritaglio: griglia nella selezione, solo in Ritaglia, selezione spostabile (#10, #13, #14) — 29 novembre 2026
+
+Modifiche: `CompositionGrid.lines(in:)` porta le linee dentro la selezione; `CropOverlay` le disegna con lo stile di F-10 sopra il contesto e accetta il trascinamento interno, che sposta la selezione con `CropSelectionGeometry.moved` (clamp nel contesto, che non ha bordi vuoti). Le frecce e le azioni accessibili del canvas spostano la selezione dell'1% durante il ritaglio. La griglia non è più disegnata sul canvas negli altri strumenti (`EditorViewState.showsCompositionGrid`); il selettore e l'opacità sono nella sezione Ritaglia dell'inspector, il menu è Vista › Griglia del ritaglio. La sezione Guide resta solo per i formati con guide della destinazione.
+
+### Automatici e build
+
+`swift test --enable-code-coverage`: **81 test passati**. Nuovi in `CropInteractionTests`: linee della griglia nelle coordinate della selezione (terzi, diagonali, nessun punto fuori); spostamento con clamp e dimensione invariata; griglia visibile solo con Ritaglia; selezione spostata fino al bordo con le frecce → Applica cambia il pan e non lo zoom, un solo annulla torna all'inquadratura precedente e ripristina riapplica; selezione tutta a destra simmetrica a quella tutta a sinistra; Annulla scarta lo spostamento. `./scripts/build-app.sh` riuscito.
+
+### App reale
+
+Copia `it.socialframe.perf.after` con questa build, `DSCF0898.JPG` 6240×4160, Post verticale, zoom 207%. Azioni con computer use in background; non è un XCUITest.
+
+- Inquadratura: nessuna griglia con Regola dei terzi scelta; nessuna sezione Guide per Post verticale.
+- Ritaglia: griglia dei terzi solo dentro la selezione; nella sezione Ritaglia dell'inspector selettore Griglia, Opacità griglia e l'indicazione per spostare.
+- Trascinamento dentro la selezione verso l'alto a sinistra: la selezione segue e si ferma al bordo sinistro del contesto; la griglia la segue.
+- Maniglia in basso a destra trascinata verso l'esterno: la selezione si allarga a rapporto fisso, griglia ridisegnata.
+- Clic sul canvas fuori dalla selezione e cinque volte freccia destra: la selezione si sposta di circa il 5% della larghezza del contesto.
+- Applica: zoom 168%, l'inquadratura corrisponde all'area selezionata, ritorno a Inquadratura senza griglia. Modifica ▸ Annulla una volta: 207% e inquadratura precedente. Ripristina riapplica.
+- Di nuovo Ritaglia, selezione trascinata, Esc: torna a Inquadratura con l'inquadratura invariata.
+- File ▸ Export… in `~/Documents/socialframe-ritaglio-check.jpg`: `sips` **1080×1350, sRGB IEC61966-2.1**; l'immagine riproduce l'inquadratura spostata e non contiene linee di griglia.
+- Inquadratura con Immagine profilo (320×320): cerchio tratteggiato della destinazione visibile, nessuna griglia di composizione; l'inspector mostra la sezione Guide con il solo interruttore Guide della destinazione, che nasconde e ripristina il cerchio.
+
+Non verificati: guide del banner YouTube, cursori a mano e di ridimensionamento a schermo (i cursori non compaiono negli screenshot in background), maniglie di lato, VoiceOver sull'area della selezione.
+
 ## Prestazioni: trascinamento e cambio foto (#11, ADR-016) — 29 novembre 2026
 
 ### Metodo

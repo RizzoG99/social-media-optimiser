@@ -218,7 +218,10 @@ final class EditorToolState: ObservableObject {
 
     func move(horizontal: Double, vertical: Double) {
         guard !model.isLoading else { return }
-        if cloneMode {
+        if cropping {
+            // Nel ritaglio frecce e azioni accessibili spostano la selezione (#14).
+            crop.rect = CropSelectionGeometry.moved(crop.rect, dx: horizontal, dy: -vertical)
+        } else if cloneMode {
             cloneTarget = CGPoint(x: min(1, max(0, cloneTarget.x + horizontal)), y: min(1, max(0, cloneTarget.y + vertical)))
         } else {
             model.nudge(horizontal: horizontal, vertical: vertical)

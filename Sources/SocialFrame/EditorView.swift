@@ -300,7 +300,9 @@ struct EditorCanvas: View {
                     .offset(offset.value)
                     .overlay {
                         if tools.cropping, model.cropPreview != nil {
-                            CropOverlayHost(selection: tools.crop, minimum: model.minimumCropSide)
+                            CropOverlayHost(selection: tools.crop, minimum: model.minimumCropSide,
+                                            grid: viewState.showsCompositionGrid(model.gridStyle) ? model.gridStyle : .none,
+                                            gridOpacity: model.gridOpacity)
                                 .frame(width: size.width, height: size.height)
                                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                         }
@@ -345,7 +347,6 @@ struct EditorCanvas: View {
     private func canvasLayers(image: NSImage, size: CGSize) -> some View {
         ZStack {
             Image(nsImage: image).resizable().interpolation(.high)
-            if model.showGrid { compositionGridOverlay }
             bannerGuide(size: size)
             if !tools.cropping { cloneOverlay(size: size) }
             if model.showDestinationGuides && model.preset.id.hasSuffix("-profile") {
@@ -353,20 +354,6 @@ struct EditorCanvas: View {
                     .allowsHitTesting(false)
             }
         }
-    }
-
-    private var compositionGridOverlay: some View {
-        Canvas { context, size in
-            var path = Path()
-            for line in model.gridStyle.lines {
-                path.move(to: CGPoint(x: line.start.x * size.width, y: line.start.y * size.height))
-                path.addLine(to: CGPoint(x: line.end.x * size.width, y: line.end.y * size.height))
-            }
-            context.stroke(path, with: .color(.black.opacity(model.gridOpacity * 0.65)), lineWidth: 1.8)
-            context.stroke(path, with: .color(.white.opacity(model.gridOpacity)), lineWidth: 0.65)
-        }
-        .allowsHitTesting(false)
-        .transition(.opacity)
     }
 
     @ViewBuilder private func bannerGuide(size: CGSize) -> some View {
@@ -402,7 +389,6 @@ struct EditorCanvas: View {
 
     private func decoratedCanvas(image: NSImage, size: CGSize) -> some View {
         canvasLayers(image: image, size: size)
-            .animation(interfaceAnimation, value: model.gridStyle)
             .frame(width: size.width, height: size.height)
             .clipped()
             .overlay(Rectangle().stroke(.white.opacity(0.2), lineWidth: 1))
@@ -417,6 +403,8 @@ struct EditorCanvas: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
+                    // Nel ritaglio il cursore lo decide la selezione (mano dentro, freccia fuori).
+                    guard !tools.cropping else { return }
                     if !tools.cloneMode { NSCursor.openHand.set() }
                     if tools.cloneMode {
                         NSCursor.crosshair.set()
@@ -542,9 +530,11 @@ struct EditorCanvas: View {
 private struct CropOverlayHost: View {
     @ObservedObject var selection: CropSelectionState
     let minimum: CGFloat
+    let grid: CompositionGrid
+    let gridOpacity: Double
 
     var body: some View {
-        CropOverlay(rect: $selection.rect, minimum: minimum)
+        CropOverlay(rect: $selection.rect, minimum: minimum, grid: grid, gridOpacity: gridOpacity)
     }
 }
 
@@ -581,7 +571,7 @@ struct EditorInspector: View {
             case .crop: cropSection
             case .tools: cloneSection
             }
-            if tool != .tools { guidesSection }
+            if tool != .tools && hasDestinationGuides { guidesSection }
             exportSection
         }
         .formStyle(.grouped)
@@ -640,10 +630,27 @@ struct EditorInspector: View {
         .disabled(state.editingDisabled)
     }
 
+    private var hasDestinationGuides: Bool {
+        state.preset.id == "youtube-banner" || state.preset.id.hasSuffix("-profile")
+    }
+
     private var cropSection: some View {
         Section(L10n.text("Ritaglia")) {
             straightenAdjustment
             autoLevelControls
+            // La griglia guida la scelta del ritaglio: compare solo qui, dentro la selezione (#13).
+            Picker(L10n.text("Griglia"), selection: model.binding(\.gridStyle)) {
+                ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
+            }
+            .accessibilityIdentifier("composition-grid")
+            if state.gridStyle != .none {
+                LabeledContent(L10n.text("Opacità griglia")) {
+                    ResettableSlider(value: model.binding(\.gridOpacity), range: 0.2...1, initial: 0.75)
+                        .accessibilityLabel(L10n.text("Opacità griglia"))
+                }
+            }
+            Text("Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button(L10n.text("Annulla"), action: tools.cancelCrop)
@@ -657,21 +664,10 @@ struct EditorInspector: View {
     }
 
     private var guidesSection: some View {
+        // Le guide della destinazione restano indipendenti dalla griglia e visibili anche in Inquadratura.
         Section(L10n.text("Guide")) {
-            Picker(L10n.text("Griglia"), selection: model.binding(\.gridStyle)) {
-                ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
-            }
-            .accessibilityIdentifier("composition-grid")
-            if state.gridStyle != .none {
-                LabeledContent(L10n.text("Opacità griglia")) {
-                    ResettableSlider(value: model.binding(\.gridOpacity), range: 0.2...1, initial: 0.75)
-                        .accessibilityLabel(L10n.text("Opacità griglia"))
-                }
-            }
-            if state.preset.id == "youtube-banner" || state.preset.id.hasSuffix("-profile") {
-                Toggle(L10n.text("Guide della destinazione"), isOn: model.binding(\.showDestinationGuides))
-                    .help(L10n.text("Mostra guide indicative del ritaglio. Non vengono esportate."))
-            }
+            Toggle(L10n.text("Guide della destinazione"), isOn: model.binding(\.showDestinationGuides))
+                .help(L10n.text("Mostra guide indicative del ritaglio. Non vengono esportate."))
         }
         .disabled(state.editingDisabled)
     }
