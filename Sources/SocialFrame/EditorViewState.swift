@@ -23,8 +23,14 @@ final class EditorViewState: ObservableObject {
     @Published var viewAt100 = false
     @Published var viewScale = 1.0
     @Published var fittedViewScale = 1.0
-    @Published var viewOffset = CGSize.zero
     @Published var inspectorVisible = true
+    /// Scostamento della vista al 100%, osservato solo dal canvas (ADR-016): Spazio +
+    /// trascinamento lo cambia a ogni evento, e finestra e menu osservano questo stato.
+    let offset = ViewOffset()
+    var viewOffset: CGSize {
+        get { offset.value }
+        set { if offset.value != newValue { offset.value = newValue } }
+    }
 
     /// Scale della vista rispetto ai pixel esportati, come i livelli di Anteprima.
     static let zoomSteps: [Double] = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
@@ -33,11 +39,17 @@ final class EditorViewState: ObservableObject {
     var canZoomIn: Bool { currentScale < Self.zoomSteps.last! - 0.001 }
     var canZoomOut: Bool { currentScale > Self.zoomSteps.first! + 0.001 }
 
-    func fit() { viewAt100 = false; viewOffset = .zero }
+    // Assegnano solo valori diversi: finestra e menu osservano questo stato e un'assegnazione
+    // uguale pubblicherebbe comunque (#11).
+    func fit() { set(\.viewAt100, false); set(\.viewOffset, .zero) }
     func actualSize() { viewScale = 1; viewAt100 = true; viewOffset = .zero }
     func zoomIn() { setScale(Self.step(after: currentScale)) }
     func zoomOut() { setScale(Self.step(before: currentScale)) }
-    func resetView() { viewAt100 = false; viewScale = 1; viewOffset = .zero }
+    func resetView() { set(\.viewAt100, false); set(\.viewScale, 1); set(\.viewOffset, .zero) }
+
+    private func set<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<EditorViewState, Value>, _ value: Value) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
+    }
 
     private func setScale(_ scale: Double) { viewScale = scale; viewAt100 = true }
 
@@ -47,6 +59,12 @@ final class EditorViewState: ObservableObject {
     static func step(before scale: Double) -> Double {
         zoomSteps.last { $0 < scale - 0.001 } ?? zoomSteps.first!
     }
+}
+
+/// Scostamento della vista al 100%, fuori dai valori pubblicati di `EditorViewState`.
+@MainActor
+final class ViewOffset: ObservableObject {
+    @Published var value = CGSize.zero
 }
 
 extension EditorModel {

@@ -8,6 +8,8 @@ struct ResettableSlider: NSViewRepresentable {
     let initial: Double
     var begin: () -> Void = {}
     var checkpoint: ((Double) -> Void)? = nil
+    /// Fine di un trascinamento (non di un clic): la pellicola aggiorna la miniatura solo ora.
+    var end: () -> Void = {}
     func makeNSView(context: Context) -> ResetSlider {
         let slider = ResetSlider()
         slider.target = slider; slider.action = #selector(ResetSlider.changed)
@@ -21,10 +23,14 @@ struct ResettableSlider: NSViewRepresentable {
             if first, let checkpoint { checkpoint(newValue) } else { value = newValue }
         }
         slider.resetValue = initial
+        slider.onBegin = begin
+        slider.onEnd = end
     }
 }
 final class ResetSlider: NSSlider {
     var commit: ((Double, Bool) -> Void)?
+    var onBegin: () -> Void = {}
+    var onEnd: () -> Void = {}
     var resetValue = 0.0
     var tracking = false
     private var dragged = false
@@ -52,6 +58,7 @@ final class ResetSlider: NSSlider {
             let fraction = min(1, max(0, (point.x - 8) / max(1, bounds.width - 16)))
             doubleValue = minValue + fraction * (maxValue - minValue)
             if pointerEvent.type == .leftMouseDragged {
+                if !dragged { onBegin() }
                 commit?(doubleValue, !dragged); dragged = true
             }
             guard let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else { break }
@@ -60,7 +67,7 @@ final class ResetSlider: NSSlider {
         }
         tracking = false
         let result = doubleValue
-        if dragged { commit?(result, false) }
+        if dragged { commit?(result, false); onEnd() }
         else {
             let work = DispatchWorkItem { [weak self] in self?.commit?(result, true) }
             pending = work

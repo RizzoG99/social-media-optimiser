@@ -1,5 +1,24 @@
 # Decisioni architetturali (ADR)
 
+## ADR-016 — Osservazione del model separata per vista
+
+**Stato:** accettato il 29 novembre 2026 (#11). Precisa ADR-013 (la shell resta quella) e ADR-014 (miniatura della foto attiva).
+
+**Contesto:** misurato con Instruments su JPG e RAF da 26 MP (dettagli in `docs/verifica.md`), durante il trascinamento il main thread era occupato l'87–89% del tempo, quasi tutto in layout della finestra, vincoli e ricostruzione della toolbar; il rendering costava circa 30 ms in tutto. `SocialFrameApp` teneva `EditorModel` come `@StateObject`: la scena osservava il model, quindi ogni evento di pan, fotogramma e miniatura ricreava `EditorView` con toolbar, sidebar, inspector e pellicola. `EditorModel` ha un solo `objectWillChange`, perciò anche separare le viste non basta se qualcuno sopra di loro lo osserva.
+
+**Decisione:**
+- L'app possiede il model con `@State`, senza osservarlo. I menu continuano a leggere `EditorMenuState`.
+- Le viste che non devono seguire ogni evento leggono una `ModelSlice<Values>` (`EditorObservation.swift`): ricalcola i propri valori `Equatable` al giro successivo del run loop e pubblica solo quando cambiano. Radice (`ShellValues`: titolo, toolbar, sidebar, dialoghi), inspector (`InspectorValues`), pellicola (`FilmstripValues`) e barra di stato (`StatusValues`). Il pan non cambia nessuno di questi valori.
+- Solo `EditorCanvas` osserva il model direttamente; contiene anche gli `onChange` che riguardano vista, ritaglio e clone. Lo stato condiviso tra canvas e inspector (ritaglio, timbro clone) è in `EditorToolState`, posseduto dalla radice senza osservarlo; la selezione del ritaglio ha un oggetto proprio osservato solo dal rettangolo sopra la foto.
+- La miniatura della foto attiva deriva sempre dall'ultimo fotogramma (ADR-014), ma si genera solo a gesto concluso: canvas, pizzico e slider segnano inizio e fine con `beginInteraction`/`endInteraction`. Le modifiche discrete (pulsanti, campi, annulla) la aggiornano quando la revisione è stabile.
+- Cambiando foto `preview` non diventa mai `nil`: fino al primo fotogramma il canvas mostra la miniatura della foto scelta, che ha le proporzioni del suo formato. Lo stato vuoto compare solo senza documento.
+- Le celle della pellicola hanno larghezza fissa calcolata dal formato della foto, non dalla miniatura.
+- ADR-008 resta valido: nessun debounce, nessun fotogramma cancellato.
+
+**Alternative misurate e scartate:** ospitare il canvas in un `NSHostingView` separato senza vincoli verso la finestra non ha cambiato la misura (975 contro 968 ms di main thread sullo stesso trascinamento) una volta corretta l'osservazione della scena; scartato per non complicare focus, trascinamento di file e accessibilità.
+
+**Conseguenze:** una nuova proprietà letta da finestra, inspector, pellicola o barra di stato va aggiunta alla porzione corrispondente, altrimenti la vista non si aggiorna. I valori delle porzioni arrivano con un giro di run loop di ritardo, che non si vede ma va considerato nei test. `EditorViewState` è ancora osservato da finestra e menu: lo spostamento della vista al 100% (Spazio + trascinamento) li ricalcola a ogni evento, come prima.
+
 ## ADR-015 — Proxy di anteprima e RAW sviluppato una volta
 
 Un RAW letto da ImageIO veniva sviluppato di nuovo a ogni rendering: circa 760 ms per fotogramma su un RAF Fujifilm da 26 MP, con un trascinamento a circa 8 fotogrammi su 120 eventi. `ImageDocument` ora sviluppa il RAW una sola volta all'import, in una bitmap Display P3 a 8 bit e piena risoluzione (circa 1,1 s e 100 MB per 26 MP, fuori dal MainActor). Anteprima ed export usano gli stessi pixel sviluppati, con le impostazioni RAW predefinite di ImageIO. Misura su due RAF esportati in PNG 1080×1350 (zoom 1 e 2,5): rispetto a uno sviluppo a 16 bit, la bitmap P3 a 8 bit differisce in media di 0,09–0,19 livelli (massimo 2); una bitmap sRGB a 8 bit taglierebbe i colori fuori gamut (fino a 37 livelli). Rispetto all'export precedente la differenza media è 0,5–1,2 livelli, con picchi locali fino a circa 100 sui dettagli fini: il percorso precedente sviluppava il RAW a risoluzione ridotta per le uscite piccole, quello nuovo a piena risoluzione e poi riduce. Il confronto visivo del blocco più diverso mostra stessi colori, nessuna posterizzazione e dettagli leggermente più nitidi. `kCGImageSourceShouldCacheImmediately` è stato misurato e non basta (circa 500 ms per fotogramma).

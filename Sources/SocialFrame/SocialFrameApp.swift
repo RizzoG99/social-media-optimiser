@@ -4,13 +4,16 @@ import AppKit
 @main
 struct SocialFrameApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model: EditorModel
+    /// Posseduto senza osservarlo (ADR-016): con `@StateObject` la scena si ricalcolava a ogni
+    /// modifica del model, ricreando la finestra, la toolbar e i menu a ogni evento di
+    /// trascinamento. Le viste osservano solo le porzioni che leggono.
+    @State private var model: EditorModel
     @StateObject private var menu: EditorMenuState
     @StateObject private var viewState = EditorViewState()
 
     init() {
         let model = EditorModel()
-        _model = StateObject(wrappedValue: model)
+        _model = State(initialValue: model)
         _menu = StateObject(wrappedValue: EditorMenuState(model: model))
     }
     var body: some Scene {

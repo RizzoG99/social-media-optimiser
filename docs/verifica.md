@@ -1,5 +1,91 @@
 # Verifica della versione 0.1
 
+## Prestazioni: trascinamento e cambio foto (#11, ADR-016) — 29 novembre 2026
+
+### Metodo
+
+- Copie isolate della build release: `SocialFramePerf` "prima" (`main` più i soli punti di interesse, ID `it.socialframe.perf.before`) e "dopo" (ID `it.socialframe.perf.after`). Sessione dell'utente non toccata.
+- Foto della scheda SD Fujifilm copiate in locale: `DSCF0898`/`DSCF0899`, JPG e RAF, 6240×4160 (26 MP). Set di quattro foto, formato Post verticale 1080×1350.
+- Instruments 27.2 da riga di comando (`xctrace record --attach`): template **Time Profiler** per i confronti (campioni da 1 ms, solo thread in esecuzione), template **SwiftUI** per contare aggiornamenti delle viste e hitch. Il template SwiftUI aggiunge molto lavoro proprio (tabella degli aggiornamenti da 2,6 GB), quindi i tempi del main thread si confrontano solo tra tracce Time Profiler.
+- Punti di interesse aggiunti al model (`editorSignposter`, categoria Points of Interest): `Pan` per ogni evento di trascinamento, `Fotogramma` per ogni anteprima mostrata, `Miniatura`, `Selezione foto`, `Anteprima vuota`/`Segnaposto`, `Reset vista`, `Scala adattata` e l'intervallo `Rendering`. Restano nel codice: senza registrazione costano quasi nulla.
+- Trascinamento: sei trascinamenti sintetici da 20 punti sul canvas (computer use, finestra in background), zoom 229% impostato dallo slider via accessibilità e ricontrollato dopo ogni registrazione. Gli eventi effettivamente consegnati dipendono da quanto il main thread è libero: sono parte della misura.
+- Script di analisi in `.build/perf/` (non versionati): `measure.sh`, `profile.py`, `callees.py`, `frames.py`, `switch.py`.
+
+### Prima
+
+| Misura | JPG 26 MP | RAF 26 MP |
+| --- | --- | --- |
+| Eventi di pan → fotogrammi mostrati | 30 → 18 | 33 → 20 |
+| Main thread occupato nella finestra del trascinamento | 4.933 ms su 5.646 (87%) | 4.929 ms su 5.517 (89%) |
+| `NSWindow layoutIfNeeded` | 1.375 ms | 1.341 ms |
+| `updateConstraintsIfNeeded` (vincoli della finestra) | 475 ms | 493 ms |
+| `ToolbarBridge.makeStorage` (toolbar ricostruita) | 97 ms | 96 ms |
+| Rendering dell'anteprima (tutti i thread) | ~25 ms | ~32 ms |
+| Hitch (template SwiftUI) | 44, totale 5,4 s, max 392 ms | 29, totale 3,7 s, max 408 ms |
+
+Con il template SwiftUI, nello stesso trascinamento JPG, `EditorView.body` veniva rivalutato 125 volte per 28 eventi e ogni volta SwiftUI riconfrontava inspector (1.084 aggiornamenti degli slider, 542 dei campi di testo), selettore della toolbar e celle del `Form`. A riposo con la foto aperta il main thread non registra campioni in 6 s: nessun ciclo spontaneo.
+
+Cambio foto (Time Profiler, JPG→JPG, RAF, RAF→JPG): il canvas restava vuoto (`ContentUnavailableView`) 273–323 ms a ogni cambio, con il main thread occupato il 98% di quel tempo. La decodifica richiede 0,28–0,6 s per i JPG e 1,7–3,5 s per i RAF; durante la decodifica restava l'immagine precedente. Per ogni cambio 1–2 `resetView` e una riscrittura di `fittedViewScale`, conseguenza del canvas che spariva e ricompariva.
+
+### Ipotesi della issue
+
+1. **`EditorView` osserva l'intero model — confermata, ma la causa principale era sopra:** `SocialFrameApp` teneva il model come `@StateObject`, quindi la scena stessa si ricalcolava a ogni modifica e ricreava `EditorView` (`Self._printChanges()`: "`@self changed`" 10 volte in un solo trascinamento). Separare solo le viste non ha cambiato la misura (4.590 ms su 5.117, toolbar ancora ricostruita); togliere l'osservazione della scena sì.
+2. **Miniatura a ogni fotogramma — confermata, costo piccolo:** calcolata per ogni fotogramma (circa 1,5 ms fuori dal MainActor, 31 ms in tutto) e assegnata a ogni revisione stabile, ripubblicando `items` e la pellicola. Il numero di assegnazioni dipendeva da quanto era congestionato il main thread.
+3. **`renderer.panned` sul MainActor — respinta:** circa 1 ms in tutto il trascinamento.
+4. **`onChange(of: model.edit)` — minore:** circa 140 ms inclusivi, soprattutto per il ricalcolo che innescava.
+5. **`preview = nil` al cambio foto — confermata:** 273–323 ms di canvas vuoto per cambio.
+6. **`resetView`/`fittedViewScale` — confermata come effetto della 5:** 1–2 reset e una scrittura di scala per cambio, di costo trascurabile (~20 ms).
+7. **Celle della pellicola 1:1 → larghezza della miniatura — non riprodotta:** l'import aggiunge le foto al set già con la miniatura; il segnaposto compare solo se la miniatura non si genera. La larghezza dipendeva comunque dalla miniatura e cambiava con il formato: ora è fissata dal formato della foto.
+8. **Sviluppo RAF a ogni selezione — confermato (1,7–3,5 s):** non modificato (ADR-015); ora durante la decodifica e fino al primo fotogramma il canvas non si svuota.
+
+### Correzioni (ADR-016)
+
+L'app possiede il model senza osservarlo; radice, inspector, pellicola e barra di stato leggono porzioni `Equatable` del model che pubblicano solo quando cambiano; solo il canvas osserva ogni evento. Miniatura generata solo a gesto concluso; al cambio foto il canvas mostra la miniatura della foto scelta finché arriva il primo fotogramma; celle della pellicola a larghezza fissa. Nessun debounce né fotogramma cancellato (ADR-008). Provata e scartata un'alternativa: canvas in un `NSHostingView` separato, nessuna differenza misurabile (968 contro 975 ms) dopo la correzione principale.
+
+### Dopo
+
+| Misura | JPG 26 MP | RAF 26 MP |
+| --- | --- | --- |
+| Eventi di pan → fotogrammi mostrati | 119 → 117 | 80 → 79 (quattro trascinamenti: lo schermo si è bloccato durante la registrazione) |
+| Main thread occupato | 968 ms su 4.695 (21%) | 620 ms su 3.102 (20%) |
+| `NSWindow layoutIfNeeded` | 399 ms | 252 ms |
+| `updateConstraintsIfNeeded` | 30 ms | 24 ms |
+| `ToolbarBridge.makeStorage` | nessun campione | nessun campione |
+| `EditorView.body` (radice) | nessun campione | nessun campione |
+| Miniature assegnate | 6, una per trascinamento | 4, una per trascinamento |
+| Hitch (template SwiftUI, RAF, sei trascinamenti) | — | 56, totale 529 ms, max 17 ms |
+
+Cambio foto dopo la correzione (Time Profiler, JPG→RAF, RAF→JPG, JPG→RAF): nessun evento `Anteprima vuota`; dalla fine della decodifica il canvas mostra la miniatura della foto scelta per 214–243 ms, poi il primo fotogramma (prima: canvas vuoto per 273–323 ms). Quel tempo è un costo unico del cambio foto, non per evento: il main thread è occupato dall'aggiornamento dell'interfaccia per il nuovo stato (circa 110 ms di transazione SwiftUI, più toolbar e commit), mentre il rendering dura pochi millisecondi. Durante la decodifica RAF (1,0–1,3 s) resta visibile l'immagine precedente, come prima. Per cambio 2 `resetView` e nessuna riscrittura di `fittedViewScale`.
+
+Il numero di eventi è quadruplicato perché il main thread, libero, riceve tutti gli eventi del trascinamento sintetico invece di accorparli. Il lavoro rimasto per fotogramma è soprattutto layout e commit del canvas (circa 8 ms per evento); restano piccole quote di `ScrollView` (~27 ms) e unione delle preferenze della toolbar (~11 ms) sull'intero trascinamento. La riga RAF "prima" del template SwiftUI è a zoom 100% (proxy), non 229%: confrontare i RAF solo sulle righe Time Profiler.
+
+### App reale
+
+Copia `it.socialframe.perf.after`, build finale, set di quattro foto (due JPG e due RAF da 26 MP), interfaccia in inglese. Azioni tramite computer use in background; non è un XCUITest.
+
+- Trascinamento a 229%: l'inquadratura segue; a gesto concluso la cella attiva della pellicola mostra la nuova inquadratura e il badge "modificata".
+- Modifica ▸ Annulla due volte: inquadratura e zoom tornano al 100%, il campo dell'inspector segue; Ripristina riporta 229% e la miniatura.
+- Sidebar ▸ Square Post: sottotitolo "Square Post · 1080 × 1080", canvas quadrato, cella della pellicola da 63 a 76 pt.
+- Ritaglia: contesto allargato, maniglia in basso a destra trascinata, Applica → zoom 183% con l'area scelta, ritorno a Inquadratura. La griglia resta sull'intera tela e non segue il rettangolo: difetto noto #10, non toccato qui.
+- Strumenti ▸ Clone: sorgente e timbro con clic sulla foto, cerchio del raggio visibile, "Delete Stamps (1)".
+- File ▸ Export… nel pannello nativo: `~/Documents/socialframe-issue11-check.jpg`, `sips` **1080×1080, sRGB IEC61966-2.1**; badge "esportata" nella pellicola.
+- Immagine ▸ Ruota 90° (timbri azzerati) e Immagine ▸ Rimuovi dal set: compare la conferma per modifiche non esportate; Annulla la chiude.
+- Con il set aperto, `open -a` con un altro JPG e un file non immagine: compare la domanda Aggiungi al set / Sostituisci il set / Annulla. Aggiungi al set porta il set a cinque foto e apre la nuova; l'avviso riporta "1 file not imported: rotto.jpg: Unable to read the image." e si chiude con OK.
+- File ▸ Export All… (pannello scelto con controllo a schermo intero, concesso dall'utente per questo passo) nella cartella di prova `~/Documents/socialframe-issue11-tutte`, che conteneva già `DSCF0898-instagram-portrait.jpg`: una sola domanda "A file already exists in the folder."; Keep Both esporta 5 foto ("Exported 5 of 5 photos…"), il file preesistente resta identico (`cmp`), la copia in conflitto riceve `-2` e il RAF con lo stesso nome base `-3`. `sips`: 1080×1350 o 1080×1080 secondo il formato di ogni foto, tutte sRGB; badge "esportata" su tutte le celle.
+
+Non provati: trascinamento di file sul canvas, avvio di Autolivella durante una modifica, VoiceOver.
+
+### Automatici e build
+
+`swift test --enable-code-coverage`: **76 test passati** (51 app/model, 25 core; nessun XCUITest). Nuovi test in `ObservationRegressionTests`: nessuna pubblicazione di `items` durante un trascinamento e una sola a gesto concluso; miniatura aggiornata anche da una modifica discreta; `preview` mai `nil` cambiando foto, con la miniatura della foto scelta come primo fotogramma; porzioni di finestra e inspector senza pubblicazioni durante il pan (pellicola al più una, per il passaggio a "modificata"), inspector che segue lo zoom; larghezza della cella dal formato; lo spostamento della vista al 100% (Spazio + trascinamento) non pubblica più `EditorViewState`, osservato da finestra e menu, ma solo `ViewOffset`, osservato dal canvas (verifica strutturale: con computer use in background non si può tenere premuto Spazio, nessuna misura Instruments). Verificato che i test falliscono reintroducendo `preview = nil` e la miniatura durante il gesto. `./scripts/build-app.sh` riuscito, binario con `sdk 27.2`.
+
+### Limiti
+
+- Trascinamenti sintetici in background, non trackpad fisico; nessuna misura della latenza evento→fotogramma.
+- Lo slider dello zoom trascinato in background tornava al 100% circa mezzo secondo dopo: il ciclo di tracking di `ResetSlider` non riceve gli eventi `leftMouseDragged` sintetici e registra un clic singolo nel punto di pressione, applicato dopo l'intervallo di doppio clic. Per le misure lo zoom è stato impostato via accessibilità. Non provato con il mouse fisico: da ricontrollare.
+- Non misurati: trascinamento continuo degli slider dell'inspector (segnalazione in questa pagina, sezione "Riscontro utente"), set grandi (50–100 foto: `FilmstripValues` ricalcola tutte le celle a ogni modifica, solo pubblicazione condizionata), import iniziale.
+- Nessun test protegge la scelta decisiva (`@State` invece di `@StateObject` in `SocialFrameApp`): tornare a `@StateObject` non fa fallire la suite; la protezione è la misura e ADR-016.
+
 ## Set di foto e pellicola (ADR-014) — 18 novembre 2026
 
 Implementati F-11…F-13: `PhotoItem`/`ExportPlan`/`PhotoImport` in `Sources/SocialFrame/PhotoSet.swift`, pellicola in `Filmstrip.swift`, set e Esporta tutto in `EditorModel`, comandi in `EditorCommands`, avviso d'uscita in `SocialFrameApp`. Requisiti e analisi in `docs/analisi-set-foto.md`.

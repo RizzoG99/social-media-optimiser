@@ -2,6 +2,11 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import SocialCore
+import os
+
+/// Punti di interesse per Instruments (Time Profiler, SwiftUI): eventi di trascinamento,
+/// fotogrammi mostrati, miniature della pellicola e cambio foto. Costo trascurabile senza registrazione.
+let editorSignposter = OSSignposter(subsystem: "it.socialframe", category: .pointsOfInterest)
 
 @MainActor
 final class EditorModel: ObservableObject {
@@ -258,6 +263,7 @@ final class EditorModel: ObservableObject {
     /// lasciata. Nessuna conferma: nulla va perso.
     func select(_ id: PhotoItem.ID) {
         guard id != selectedItemID, let item = items.first(where: { $0.id == id }) else { return }
+        editorSignposter.emitEvent("Selezione foto")
         selectTask?.cancel()
         isLoading = true
         status = L10n.format("Apertura di %@…", item.url.lastPathComponent)
@@ -311,7 +317,13 @@ final class EditorModel: ObservableObject {
         edit = item.edit
         preservedSnapshot = item.preservedSnapshot
         exportedSnapshot = item.exportedSnapshot
-        preview = nil
+        // Il canvas non torna mai vuoto cambiando foto (#11): finché arriva il primo
+        // fotogramma mostra la miniatura della foto scelta, che ha già le proporzioni del
+        // suo formato e le sue modifiche. Senza miniatura resta l'ultima immagine.
+        if let thumbnail = items.first(where: { $0.id == item.id })?.thumbnail { preview = thumbnail }
+        editorSignposter.emitEvent("Segnaposto")
+        lastFrame = nil
+        isInteracting = false
         autoLevelMessage = nil
         status = L10n.format("Originale caricato · %@", imageDescription)
         requestPreview()
@@ -328,6 +340,7 @@ final class EditorModel: ObservableObject {
         edit = EditState()
         preservedSnapshot = nil; exportedSnapshot = nil
         preview = nil
+        lastFrame = nil
         autoLevelMessage = nil
         status = L10n.text("Tutto sul tuo Mac. I tuoi originali restano intatti.")
     }
@@ -491,6 +504,7 @@ final class EditorModel: ObservableObject {
 
     func pan(from origin: EditState, translationX: Double, translationY: Double) {
         guard !isLoading, let document else { return }
+        editorSignposter.emitEvent("Pan")
         if let panned = try? renderer.panned(document: document, preset: preset, edit: origin,
                                             translationX: translationX, translationY: translationY) {
             edit = panned
@@ -562,24 +576,62 @@ final class EditorModel: ObservableObject {
                 let preset = self.preset, edit = self.edit, renderer = renderer
                 let maxPixelSize: Int? = fullResolutionPreview ? nil : 1400
                 do {
-                    let (image, thumbnail) = try await Task.detached(priority: .userInitiated) { () throws -> (CGImage, CGImage?) in
-                        let image = try renderer.render(document: document, preset: preset, edit: edit, maxPixelSize: maxPixelSize, allowProxy: true)
-                        return (image, PhotoImport.thumbnail(from: image))
+                    let image = try await Task.detached(priority: .userInitiated) { () throws -> CGImage in
+                        let interval = editorSignposter.beginInterval("Rendering")
+                        defer { editorSignposter.endInterval("Rendering", interval) }
+                        return try renderer.render(document: document, preset: preset, edit: edit, maxPixelSize: maxPixelSize, allowProxy: true)
                     }.value
                     // Intermediate edits are useful during a continuous gesture;
                     // a frame from a different document or preset is never shown.
                     if self.document === document, self.preset == preset {
                         preview = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-                        // La miniatura della pellicola segue l'ultimo frame mostrato.
-                        if revision == requestedRevision, let thumbnail, let index = selectedIndex {
-                            items[index].thumbnail = NSImage(thumbnail: thumbnail)
-                        }
+                        lastFrame = Frame(image: image, revision: requestedRevision, document: document)
+                        editorSignposter.emitEvent("Fotogramma")
                     }
                 } catch {
                     if revision == requestedRevision { errorMessage = error.localizedDescription }
                 }
                 if revision == requestedRevision { break }
             }
+            // La miniatura della pellicola segue l'ultimo fotogramma, ma solo a gesto concluso.
+            refreshThumbnail()
+        }
+    }
+
+    // MARK: - Miniatura della foto attiva (#11)
+
+    /// Ultimo fotogramma mostrato, con la revisione e il documento che lo hanno prodotto.
+    private struct Frame {
+        let image: CGImage
+        let revision: Int
+        let document: ImageDocument
+    }
+    private var lastFrame: Frame?
+    /// Vero durante un gesto continuo (trascinamento, pizzico, slider). Non pubblicato:
+    /// la miniatura e la pellicola non cambiano a ogni evento, solo alla fine del gesto.
+    private(set) var isInteracting = false
+
+    func beginInteraction() { isInteracting = true }
+
+    func endInteraction() {
+        guard isInteracting else { return }
+        isInteracting = false
+        // Se il worker sta ancora renderizzando, la miniatura arriva con l'ultimo fotogramma.
+        if previewTask == nil { refreshThumbnail() }
+    }
+
+    /// Riduce l'ultimo fotogramma fuori dal MainActor e lo assegna alla foto attiva solo se
+    /// nel frattempo non sono arrivate altre modifiche (ADR-014: nessun rendering aggiuntivo).
+    private func refreshThumbnail() {
+        guard !isInteracting, let frame = lastFrame, frame.revision == revision, frame.document === document,
+              let itemID = selectedItemID else { return }
+        let image = frame.image, requestedRevision = revision
+        Task {
+            let thumbnail = await Task.detached(priority: .utility) { PhotoImport.thumbnail(from: image) }.value
+            guard let thumbnail, !isInteracting, revision == requestedRevision, selectedItemID == itemID,
+                  let index = selectedIndex else { return }
+            items[index].thumbnail = NSImage(thumbnail: thumbnail)
+            editorSignposter.emitEvent("Miniatura")
         }
     }
 
