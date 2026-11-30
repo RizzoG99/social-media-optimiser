@@ -20,8 +20,9 @@ Copia `it.socialframe.perf.after` con questa build, `DSCF0898.JPG` 6240×4160, P
 - Applica: zoom 168%, l'inquadratura corrisponde all'area selezionata, ritorno a Inquadratura senza griglia. Modifica ▸ Annulla una volta: 207% e inquadratura precedente. Ripristina riapplica.
 - Di nuovo Ritaglia, selezione trascinata, Esc: torna a Inquadratura con l'inquadratura invariata.
 - File ▸ Export… in `~/Documents/socialframe-ritaglio-check.jpg`: `sips` **1080×1350, sRGB IEC61966-2.1**; l'immagine riproduce l'inquadratura spostata e non contiene linee di griglia.
+- Inquadratura con Immagine profilo (320×320): cerchio tratteggiato della destinazione visibile, nessuna griglia di composizione; l'inspector mostra la sezione Guide con il solo interruttore Guide della destinazione, che nasconde e ripristina il cerchio.
 
-Non verificati: guide della destinazione in Inquadratura con Profilo o banner YouTube (lo schermo si è bloccato; il codice che le disegna non è cambiato, la sezione Guide resta solo per quei formati), cursori a mano e di ridimensionamento a schermo (i cursori non compaiono negli screenshot in background), maniglie di lato, VoiceOver sull'area della selezione.
+Non verificati: guide del banner YouTube, cursori a mano e di ridimensionamento a schermo (i cursori non compaiono negli screenshot in background), maniglie di lato, VoiceOver sull'area della selezione.
 
 ## Prestazioni: trascinamento e cambio foto (#11, ADR-016) — 29 novembre 2026
 
