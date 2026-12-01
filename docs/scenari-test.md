@@ -3,7 +3,7 @@
 ## Editor con maniglie e vista indipendente
 
 - Aprire una foto: aperto solo il gruppo del formato selezionato; espandere e richiudere più gruppi senza cambiare il preset.
-- Scegliere sfondo bianco/nero/grigio da Vista › Sfondo; verificare che il canvas non sia incluso nell’export.
+- Scegliere sfondo bianco/nero/grigio da Vista › Sfondo e dal menu contestuale del canvas (clic destro su foto e su sfondo): la voce spuntata coincide nei due menu, la scelta resta dopo il riavvio; verificare che il canvas non sia incluso nell’export (#12).
 - Ritagliare da ogni bordo e angolo, applicare, annullare/ripristinare; ripetere con rotazione, livellamento, timbri e limite 8×. Esc conserva geometria e timbri.
 - Riattivare Ritaglia dopo lo zoom: il contesto più ampio e la selezione devono ricostruire l’inquadratura corrente. Applica senza movimento non aggiunge undo e conserva timbri.
 - In Inquadratura e Strumenti nessuna griglia con Regola dei terzi scelta; in Ritaglia la griglia è dentro la selezione e la segue trascinando maniglie d’angolo e di lato; fuori dalla selezione nessuna linea. Tornando a Ritaglia tipo e opacità sono quelli scelti (#10, #13).

@@ -221,7 +221,7 @@ struct EditorCanvas: View {
     /// Spazio + trascinamento al 100%: solo il canvas si aggiorna a ogni evento.
     @ObservedObject var offset: ViewOffset
     @ObservedObject var tools: EditorToolState
-    @AppStorage("canvasBackground") private var canvasBackground = "gray"
+    @AppStorage(CanvasBackground.storageKey) private var canvasBackground = CanvasBackground.standard
     @State private var dragOrigin: EditState?
     @State private var magnifyOrigin: Double?
     @State private var viewDragOrigin: CGSize?
@@ -239,8 +239,12 @@ struct EditorCanvas: View {
             .disabled(model.isLoading)
             .allowsHitTesting(!model.isLoading)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(canvasColor)
+            .background(canvasBackground.color)
             .clipped()
+            // Sfondo raggiungibile dalla finestra (#12): clic destro su foto o sfondo, stessa
+            // preferenza di Vista › Sfondo.
+            .contentShape(Rectangle())
+            .contextMenu { CanvasBackgroundPicker().pickerStyle(.inline) }
             .animation(interfaceAnimation, value: model.preview != nil)
             .onChange(of: model.sourceURL) { _, _ in tools.cloneSource = nil; hoverPoint = nil }
             .onChange(of: viewState.tool) { _, tool in
@@ -279,14 +283,6 @@ struct EditorCanvas: View {
                 dragOrigin = nil; magnifyOrigin = nil; hoverPoint = nil
                 tools.resetView(); viewState.tool = .composition
             }
-    }
-
-    private var canvasColor: Color {
-        switch canvasBackground {
-        case "white": return .white
-        case "black": return .black
-        default: return Color(white: 0.45)
-        }
     }
 
     @ViewBuilder private var content: some View {

@@ -44,7 +44,6 @@ struct EditorCommands: Commands {
     let model: EditorModel
     @ObservedObject var menu: EditorMenuState
     @ObservedObject var viewState: EditorViewState
-    @AppStorage("canvasBackground") private var canvasBackground = "gray"
     @AppStorage("filmstripVisible") private var filmstripVisible = true
 
     private var state: EditorMenuState.Values { menu.values }
@@ -92,11 +91,7 @@ struct EditorCommands: Commands {
             Button("Riduci", action: viewState.zoomOut)
                 .keyboardShortcut("-").disabled(viewZoomDisabled || !viewState.canZoomOut)
             Divider()
-            Picker("Sfondo", selection: $canvasBackground) {
-                Text("Bianco").tag("white")
-                Text("Grigio").tag("gray")
-                Text("Nero").tag("black")
-            }
+            CanvasBackgroundPicker()
             Picker("Griglia del ritaglio", selection: Binding(get: { state.gridStyle }, set: { model.gridStyle = $0 })) {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
