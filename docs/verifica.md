@@ -1,5 +1,24 @@
 # Verifica della versione 0.1
 
+## Sfondo del canvas dal menu contestuale (#12) — 1 dicembre 2026
+
+Modifiche: `CanvasBackground` raccoglie valori salvati (`white`, `gray`, `black`), titoli e colori; `CanvasBackgroundPicker` è lo stesso selettore in Vista › Sfondo e nel menu contestuale del canvas (stile inline). Entrambi scrivono la preferenza `canvasBackground`, con i valori delle versioni precedenti.
+
+`swift test --enable-code-coverage`: 84 test superati, 3 nuovi in `CanvasBackgroundTests` (valori salvati invariati, rilettura della scelta con ripiego sul grigio, titoli e colori distinti). Sono test della preferenza, non XCUITest. `./scripts/build-app.sh` riuscito.
+
+### Collaudo dell'app reale
+
+Copia `it.socialframe.perf.after` con questa build, lingua di sistema inglese, tema scuro, `socialframe-ritaglio-check.jpg` 1080×1350, Post verticale. Clic destro e menu con controllo a schermo intero di computer use; non è un XCUITest.
+
+- Clic destro sullo sfondo accanto alla foto: menu con intestazione Background e White, Gray (spuntato), Black. Black: lo sfondo diventa nero.
+- Clic destro sulla foto: stesso menu, Black spuntato. White: sfondo bianco; View › Background mostra White spuntato.
+- View › Background › Black, poi clic destro sullo sfondo: Black spuntato. Le due vie leggono e scrivono la stessa scelta.
+- Con il menu contestuale il trascinamento sulla foto sposta ancora l'inquadratura (zoom 103%).
+- File ▸ Export… con sfondo nero in `~/Documents/socialframe-sfondo-check.jpg`: `sips` **1080×1350, sRGB IEC61966-2.1**; luminanza media dei quattro bordi tra 53 e 150 su 255, quindi nessuna banda di sfondo nell'immagine.
+- SocialFrame ▸ Quit e riapertura: lo sfondo resta nero (`defaults read … canvasBackground` = `black`).
+
+Non verificati: tema chiaro, lingua italiana a schermo (le chiavi Sfondo/Bianco/Grigio/Nero esistevano già in entrambe le `Localizable.strings`), VoiceOver sul menu contestuale, clic destro durante Ritaglia e Strumenti, macOS 14/15.
+
 ## Ritaglio: griglia nella selezione, solo in Ritaglia, selezione spostabile (#10, #13, #14) — 29 novembre 2026
 
 Modifiche: `CompositionGrid.lines(in:)` porta le linee dentro la selezione; `CropOverlay` le disegna con lo stile di F-10 sopra il contesto e accetta il trascinamento interno, che sposta la selezione con `CropSelectionGeometry.moved` (clamp nel contesto, che non ha bordi vuoti). Le frecce e le azioni accessibili del canvas spostano la selezione dell'1% durante il ritaglio. La griglia non è più disegnata sul canvas negli altri strumenti (`EditorViewState.showsCompositionGrid`); il selettore e l'opacità sono nella sezione Ritaglia dell'inspector, il menu è Vista › Griglia del ritaglio. La sezione Guide resta solo per i formati con guide della destinazione.
