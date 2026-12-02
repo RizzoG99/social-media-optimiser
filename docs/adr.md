@@ -1,5 +1,19 @@
 # Decisioni architetturali (ADR)
 
+## ADR-017 — Mostra originale come stato di presentazione
+
+**Stato:** accettato il 2 dicembre 2026 (#15). Precisa ADR-013 (toolbar e menu) e ADR-015 (proxy).
+
+**Contesto:** il canvas mostra sempre il risultato nel rapporto del preset; per confrontarlo con lo scatto bisognava aprire la foto in un'altra app.
+
+**Decisione:**
+- `EditorViewState.showsOriginal` è stato di presentazione come strumento e scala della vista: non entra in `EditState`, cronologia, snapshot o export. Cambiare strumento lo chiude nel `didSet` di `tool` (stessa via per toolbar e menu); il canvas lo chiude cambiando foto (`sourceURL`, `documentGeneration`, inizio del caricamento) e formato.
+- `ImageRenderer.renderOriginal` disegna l'originale intero già orientato, senza alcuna modifica, entro 1400 px senza ingrandire, su bianco in sRGB come l'anteprima, e usa il proxy quando basta. `EditorModel.prepareOriginalPreview` lo prepara fuori dal MainActor una volta per documento e scarta i risultati arrivati dopo un cambio di foto. Finché non è pronto il canvas mostra solo un indicatore, mai il risultato modificato sotto l'etichetta "Originale".
+- Comandi: interruttore di sistema nel gruppo esistente della toolbar (restano tre gruppi) e voce Vista › Mostra originale con **⇧⌘O**. Una scorciatoia senza modificatori (`\` di Lightroom) scatterebbe anche scrivendo nei campi dell'inspector; tenere premuto ⌥ si confonde con ⌥-clic del clone. Nessuna modalità "tieni premuto": il comando è un interruttore.
+- Mentre l'originale è visibile canvas senza gesti, comandi di modifica e scala della vista disattivati, sezioni di modifica dell'inspector disattivate (riceve `locked` come valore dalla radice, come `tool`). Restano attivi strumento, foto, formato ed esportazione, che non cambiano la modifica o chiudono l'originale.
+
+**Conseguenze:** un'immagine in più in memoria per la foto attiva (al massimo 1400 px), rilasciata al cambio foto. Attivandolo durante Ritaglia la selezione resta e torna visibile chiudendo l'originale.
+
 ## ADR-016 — Osservazione del model separata per vista
 
 **Stato:** accettato il 29 novembre 2026 (#11). Precisa ADR-013 (la shell resta quella) e ADR-014 (miniatura della foto attiva).

@@ -182,6 +182,24 @@ public final class ImageRenderer {
         return result
     }
 
+    /// L'originale intero per Mostra originale (#15): orientamento EXIF già applicato, nel suo
+    /// rapporto d'aspetto, entro `maxPixelSize` senza ingrandire, su bianco in sRGB come
+    /// l'anteprima. Nessuna modifica: niente rotazione, livellamento, ritaglio, timbri o
+    /// nitidezza. Solo presentazione: l'export non lo usa mai. Con `allowProxy` usa il proxy
+    /// quando basta alla densità richiesta (ADR-015).
+    public func renderOriginal(document: ImageDocument, maxPixelSize: Int, allowProxy: Bool = false) throws -> CGImage {
+        guard maxPixelSize > 0 else { throw SocialCoreError.invalidDimensions }
+        let sw = Double(document.pixelWidth), sh = Double(document.pixelHeight)
+        let ratio = min(1, Double(maxPixelSize) / max(sw, sh))
+        let w = max(1, Int((sw * ratio).rounded())), h = max(1, Int((sh * ratio).rounded()))
+        let source = allowProxy ? Self.source(for: document, density: ratio) : document.image
+        let rect = CGRect(x: 0, y: 0, width: sw, height: sh)
+        let flattened = source.cropped(to: rect).composited(over: CIImage(color: .white).cropped(to: rect))
+        let image = flattened.clampedToExtent().transformed(by: CGAffineTransform(scaleX: Double(w) / sw, y: Double(h) / sh))
+        guard let result = context.createCGImage(image, from: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: colorSpace) else { throw SocialCoreError.renderFailed }
+        return result
+    }
+
     /// Il proxy quando basta alla densità richiesta (con un margine per gli arrotondamenti),
     /// altrimenti l'originale: zoomando oltre il proxy l'anteprima torna alla piena risoluzione.
     static func source(for document: ImageDocument, density: Double) -> CIImage {

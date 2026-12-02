@@ -192,3 +192,10 @@
 "Griglia del ritaglio" = "Crop Grid";
 "Selezione ritaglio" = "Crop Selection";
 "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%." = "Drag inside the selection to move it; the arrow keys move it by 1%.";
+
+/* Mostra originale (#15) */
+"Mostra originale" = "Show Original";
+"Mostra l’originale intero, senza modifiche (⇧⌘O)" = "Show the whole original, without edits (⇧⌘O)";
+"Originale" = "Original";
+"Originale · %@" = "Original · %@";
+"%d × %d px, senza modifiche" = "%d × %d px, no edits";

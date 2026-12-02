@@ -1,5 +1,15 @@
 # Verifica della versione 0.1
 
+## Mostra originale (#15) — 2 dicembre 2026
+
+Modifiche: `ImageRenderer.renderOriginal` (originale intero orientato, senza modifiche, entro 1400 px, proxy quando basta); `EditorModel.prepareOriginalPreview`/`originalPreview` fuori dal MainActor, una volta per documento, risultati obsoleti scartati; `EditorViewState.showsOriginal`, chiuso cambiando strumento (`didSet` di `tool`), foto o formato; interruttore in toolbar, Vista › Mostra originale (⇧⌘O), etichetta "Originale" sul canvas, barra di stato "Originale · L × A px"; comandi di modifica, scala della vista e sezioni di modifica dell'inspector disattivati mentre è visibile (ADR-017).
+
+`swift test --enable-code-coverage`: **91 test superati**, 7 nuovi. `OriginalRenderTests`: originale intero 4:3 senza ingrandimento e bordi visibili, EXIF 6 applicato (verticale, metà sinistra in alto), proxy usato a 1400 px e originale a piena risoluzione. `ShowOriginalTests` (model, non XCUITest): con formato 4:5, zoom, livella, quarto di giro e timbro, attivare e disattivare lascia `edit`, preset, `canUndo`/`canRedo`, stato della foto e byte dell'export PNG identici; l'originale resta 400×300 con rosso a sinistra e blu a destra; l'originale della foto precedente non compare dopo il cambio foto; cambiare strumento lo chiude, riscegliere lo stesso no. `./scripts/build-app.sh` riuscito.
+
+### Collaudo dell'app reale
+
+Non eseguito: la richiesta di accesso di computer use alla copia `it.socialframe.perf.after` è stata negata in questa sessione. Restano da verificare a schermo: interruttore e voce di menu con ⇧⌘O (anche che non entri in conflitto con menu di sistema), etichetta e adattamento alla finestra con foto orizzontale, verticale ed EXIF ruotata, gesti e comandi disattivati, chiusura cambiando strumento, formato e foto, VoiceOver, tema chiaro/scuro, macOS 14/15.
+
 ## Sfondo del canvas dal menu contestuale (#12) — 1 dicembre 2026
 
 Modifiche: `CanvasBackground` raccoglie valori salvati (`white`, `gray`, `black`), titoli e colori; `CanvasBackgroundPicker` è lo stesso selettore in Vista › Sfondo e nel menu contestuale del canvas (stile inline). Entrambi scrivono la preferenza `canvasBackground`, con i valori delle versioni precedenti.

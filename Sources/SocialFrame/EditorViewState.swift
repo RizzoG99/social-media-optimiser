@@ -53,7 +53,12 @@ struct CanvasBackgroundPicker: View {
 /// Non fa parte di `EditState`: non entra in cronologia, snapshot o export.
 @MainActor
 final class EditorViewState: ObservableObject {
-    @Published var tool: EditorTool = .composition
+    /// Cambiare strumento chiude Mostra originale: toolbar e menu passano entrambi da qui.
+    @Published var tool: EditorTool = .composition { didSet { if tool != oldValue { closeOriginal() } } }
+    /// Mostra originale (#15): il canvas mostra la foto intera nel suo rapporto d'aspetto,
+    /// senza modifiche, e le modifiche sono sospese. Si chiude cambiando foto, strumento o
+    /// formato.
+    @Published var showsOriginal = false
     /// `true` quando la vista usa una scala esplicita invece di Adatta.
     @Published var viewAt100 = false
     @Published var viewScale = 1.0
@@ -84,6 +89,7 @@ final class EditorViewState: ObservableObject {
     func zoomIn() { setScale(Self.step(after: currentScale)) }
     func zoomOut() { setScale(Self.step(before: currentScale)) }
     func resetView() { set(\.viewAt100, false); set(\.viewScale, 1); set(\.viewOffset, .zero) }
+    func closeOriginal() { set(\.showsOriginal, false) }
 
     private func set<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<EditorViewState, Value>, _ value: Value) {
         if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }

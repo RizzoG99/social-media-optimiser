@@ -46,7 +46,8 @@ struct EditorView: View {
             .navigationTitle(state.title)
             .navigationSubtitle(state.subtitle)
             .inspector(isPresented: $viewState.inspectorVisible) {
-                EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool)
+                EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool,
+                                locked: viewState.showsOriginal)
                     .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
             }
         }
@@ -148,10 +149,17 @@ struct EditorView: View {
         // Comandi frequenti e inspector in un gruppo; Esporta, unica azione
         // prominente, da sola sul bordo trailing (massimo tre gruppi).
         ToolbarItemGroup(placement: .primaryAction) {
+            // Interruttore di sistema: VoiceOver annuncia nome e stato (#15).
+            Toggle(isOn: $viewState.showsOriginal) {
+                Label(L10n.text("Mostra originale"), systemImage: "photo")
+            }
+            .help(L10n.text("Mostra l’originale intero, senza modifiche (⇧⌘O)"))
+            .accessibilityIdentifier("show-original")
+            .disabled(state.editingDisabled)
             Button(L10n.text("Ruota 90°"), systemImage: "rotate.left", action: model.rotate)
                 .help(L10n.text("Ruota 90° (⌘L)"))
                 .accessibilityIdentifier("rotate-image")
-                .disabled(state.editingDisabled)
+                .disabled(state.editingDisabled || viewState.showsOriginal)
             Button(L10n.text("Inspector"), systemImage: "sidebar.trailing") { viewState.inspectorVisible.toggle() }
                 .help(L10n.text("Mostra o nascondi inspector"))
                 .accessibilityIdentifier("toggle-inspector")
@@ -197,7 +205,10 @@ struct EditorStatusBar: View {
             if let position = state.position {
                 Text(position).monospacedDigit()
             }
-            if state.hasDocument {
+            if viewState.showsOriginal, let size = state.originalSize {
+                // La scala della vista riguarda il risultato, non l'originale.
+                Text(L10n.format("Originale · %@", size)).monospacedDigit()
+            } else if state.hasDocument {
                 Text(L10n.format("Vista %d%%", Int((viewState.currentScale * 100).rounded()))).monospacedDigit()
             }
             Text("sRGB").monospaced()
@@ -246,7 +257,15 @@ struct EditorCanvas: View {
             .contentShape(Rectangle())
             .contextMenu { CanvasBackgroundPicker().pickerStyle(.inline) }
             .animation(interfaceAnimation, value: model.preview != nil)
-            .onChange(of: model.sourceURL) { _, _ in tools.cloneSource = nil; hoverPoint = nil }
+            .onChange(of: model.sourceURL) { _, _ in tools.cloneSource = nil; hoverPoint = nil; viewState.closeOriginal() }
+            .onChange(of: viewState.showsOriginal) { _, showing in
+                guard showing else { return }
+                // Un gesto in corso appartiene alla foto modificata, che ora non è più a schermo.
+                if dragOrigin != nil || magnifyOrigin != nil { model.endInteraction() }
+                dragOrigin = nil; magnifyOrigin = nil; viewDragOrigin = nil; hoverPoint = nil
+                NSCursor.arrow.set()
+                model.prepareOriginalPreview()
+            }
             .onChange(of: viewState.tool) { _, tool in
                 if tool == .crop { tools.startCropMode() }
                 else { tools.cropping = false; model.cancelCrop() }
@@ -255,10 +274,12 @@ struct EditorCanvas: View {
             .onChange(of: viewState.viewAt100) { _, value in model.fullResolutionPreview = value }
             .onChange(of: model.documentGeneration) { _, _ in
                 tools.cloneSource = nil; hoverPoint = nil; tools.cloneTarget = CGPoint(x: 0.5, y: 0.5)
-                tools.resetView(); viewState.tool = .composition
+                viewState.closeOriginal(); tools.resetView(); viewState.tool = .composition
             }
             .onChange(of: tools.cloneTarget) { _, _ in hoverPoint = nil }
-            .onChange(of: model.preset) { _, _ in tools.cloneSource = nil; tools.resetView(); viewState.tool = .composition }
+            .onChange(of: model.preset) { _, _ in
+                viewState.closeOriginal(); tools.cloneSource = nil; tools.resetView(); viewState.tool = .composition
+            }
             .onChange(of: model.edit) { old, new in
                 if viewState.tool == .crop {
                     // Livella e Autolivella cambiano solo la rotazione: la selezione trascinata
@@ -281,12 +302,15 @@ struct EditorCanvas: View {
                 guard loading else { return }
                 if dragOrigin != nil || magnifyOrigin != nil { model.endInteraction() }
                 dragOrigin = nil; magnifyOrigin = nil; hoverPoint = nil
-                tools.resetView(); viewState.tool = .composition
+                viewState.closeOriginal(); tools.resetView(); viewState.tool = .composition
             }
     }
 
     @ViewBuilder private var content: some View {
-        if let image = model.preview {
+        if viewState.showsOriginal, let document = model.document {
+            originalCanvas(document: document)
+                .transition(reduceMotion ? .identity : .opacity)
+        } else if let image = model.preview {
             GeometryReader { proxy in
                 let fitted = fittedCanvasSize(in: proxy.size)
                 let backing = NSScreen.main?.backingScaleFactor ?? 2
@@ -320,6 +344,43 @@ struct EditorCanvas: View {
             // Documento aperto senza ancora un fotogramma né una miniatura: solo lo sfondo,
             // mai l'invito ad aprire foto.
             Color.clear
+        }
+    }
+
+    /// Mostra originale (#15): la foto intera nel suo rapporto d'aspetto, adattata alla finestra,
+    /// senza gesti né guide. Finché l'originale non è pronto si vede solo un indicatore, mai
+    /// il risultato modificato sotto l'etichetta "Originale".
+    private func originalCanvas(document: ImageDocument) -> some View {
+        GeometryReader { proxy in
+            let ratio = CGFloat(document.pixelWidth) / CGFloat(document.pixelHeight)
+            let available = CGSize(width: max(1, proxy.size.width - 64), height: max(1, proxy.size.height - 64))
+            let width = min(available.width, available.height * ratio)
+            let size = CGSize(width: width, height: width / ratio)
+            Group {
+                if let image = model.originalPreview {
+                    Image(nsImage: image).resizable().interpolation(.high)
+                        .frame(width: size.width, height: size.height)
+                        .overlay(Rectangle().stroke(.white.opacity(0.2), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.text("Originale"))
+            .accessibilityValue(L10n.format("%d × %d px, senza modifiche", document.pixelWidth, document.pixelHeight))
+            .accessibilityIdentifier("original-preview")
+        }
+        .overlay(alignment: .topLeading) {
+            // Etichetta nel livello contenuto: fondo pieno, non vetro (ADR-013).
+            Text("Originale")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.black.opacity(0.6), in: Capsule())
+                .padding(12)
+                .accessibilityHidden(true)
         }
     }
 
@@ -544,19 +605,23 @@ struct EditorInspector: View {
     let viewState: EditorViewState
     @ObservedObject var tools: EditorToolState
     let tool: EditorTool
+    /// Mostra originale (#15): le modifiche sono sospese finché si vede l'originale.
+    let locked: Bool
     @StateObject private var slice: ModelSlice<InspectorValues>
     @State private var showSourceDetails = false
     @State private var showExportDetails = false
 
-    init(model: EditorModel, viewState: EditorViewState, tools: EditorToolState, tool: EditorTool) {
+    init(model: EditorModel, viewState: EditorViewState, tools: EditorToolState, tool: EditorTool, locked: Bool = false) {
         self.model = model
         self.viewState = viewState
         _tools = ObservedObject(wrappedValue: tools)
         self.tool = tool
+        self.locked = locked
         _slice = StateObject(wrappedValue: ModelSlice(model: model, read: InspectorValues.init))
     }
 
     private var state: InspectorValues { slice.values }
+    private var editingDisabled: Bool { state.editingDisabled || locked }
     private var interfaceAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
 
     var body: some View {
@@ -623,7 +688,7 @@ struct EditorInspector: View {
             Button(L10n.text("Azzera modifiche"), systemImage: "arrow.counterclockwise", action: model.reset)
                 .help(L10n.text("Ripristina l’inquadratura iniziale ed elimina i timbri. Puoi annullare con ⌘Z."))
         }
-        .disabled(state.editingDisabled)
+        .disabled(editingDisabled)
     }
 
     private var hasDestinationGuides: Bool {
@@ -656,7 +721,7 @@ struct EditorInspector: View {
                     .disabled(!state.hasCropPreview)
             }
         }
-        .disabled(state.editingDisabled)
+        .disabled(editingDisabled)
     }
 
     private var guidesSection: some View {
@@ -665,7 +730,7 @@ struct EditorInspector: View {
             Toggle(L10n.text("Guide della destinazione"), isOn: model.binding(\.showDestinationGuides))
                 .help(L10n.text("Mostra guide indicative del ritaglio. Non vengono esportate."))
         }
-        .disabled(state.editingDisabled)
+        .disabled(editingDisabled)
     }
 
     private var cloneSection: some View {
@@ -706,7 +771,7 @@ struct EditorInspector: View {
             Text("Cambiare inquadratura o formato elimina i timbri. Premi ⌘Z per annullare la modifica e recuperarli.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .disabled(state.editingDisabled)
+        .disabled(editingDisabled)
     }
 
     private var exportSection: some View {
@@ -717,7 +782,7 @@ struct EditorInspector: View {
                 Text("Standard").tag(OutputSharpening.standard)
                 Text("Alta").tag(OutputSharpening.high)
             }
-            .disabled(state.editingDisabled)
+            .disabled(editingDisabled)
             Picker(L10n.text("Formato file"), selection: model.binding(\.png)) {
                 Text("JPEG").tag(false)
                 Text("PNG").tag(true)
