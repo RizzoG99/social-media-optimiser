@@ -266,6 +266,11 @@ struct EditorCanvas: View {
                 NSCursor.arrow.set()
                 model.prepareOriginalPreview()
             }
+            // Se l'originale non si può preparare, l'errore compare e il canvas torna al risultato
+            // invece di restare sull'indicatore sotto l'etichetta "Originale".
+            .onChange(of: model.errorMessage) { _, message in
+                if message != nil, model.originalPreview == nil { viewState.closeOriginal() }
+            }
             .onChange(of: viewState.tool) { _, tool in
                 if tool == .crop { tools.startCropMode() }
                 else { tools.cropping = false; model.cancelCrop() }
