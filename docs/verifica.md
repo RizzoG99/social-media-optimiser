@@ -8,7 +8,18 @@ Modifiche: `ImageRenderer.renderOriginal` (originale intero orientato, senza mod
 
 ### Collaudo dell'app reale
 
-Non eseguito: la richiesta di accesso di computer use alla copia `it.socialframe.perf.after` è stata negata in questa sessione. Restano da verificare a schermo: interruttore e voce di menu con ⇧⌘O (anche che non entri in conflitto con menu di sistema), etichetta e adattamento alla finestra con foto orizzontale, verticale ed EXIF ruotata, gesti e comandi disattivati, chiusura cambiando strumento, formato e foto, VoiceOver, tema chiaro/scuro, macOS 14/15.
+Copia `it.socialframe.perf.after` con questa build (processo verificato con `ps` nel worktree della issue), lingua di sistema inglese, tema chiaro, sfondo nero. `DSCF0898.JPG` 6240×4160 con orientamento EXIF verticale (4160×6240 a schermo, percorso con proxy), poi `DSCF0910-2.JPG` 6240×4160 orizzontale aggiunta al set. Azioni con computer use in background (pulsanti, menu, tasti); non è un XCUITest.
+
+- Modifiche: Post verticale, zoom 105%, livella 0,3°, Ruota 90°. Interruttore Show Original in toolbar: foto intera verticale 2:3, dritta e senza ritaglio, etichetta "Original" in alto a sinistra, barra di stato "Original · 4160 × 6240 px"; inspector e Ruota 90° disattivati.
+- Con l'originale visibile: trascinamento sul canvas senza effetto; Edit › Undo, Image › Rotate 90°, Reset Edits, Auto Straighten e View › Zoom In disattivati (il menu rifiuta la voce).
+- View › Show Original lo chiude: torna lo stesso risultato ruotato, con la stessa inquadratura.
+- Chiusura: Image › Crop apre Ritaglia e chiude l'originale; attivato durante Ritaglia nasconde la selezione, che torna identica disattivandolo; scegliere Square Post in sidebar lo chiude; aggiungere una foto al set (Add to Set) e Image › Previous Photo lo chiudono, e la foto 1 conserva le sue modifiche.
+- ⇧⌘O lo apre e lo chiude, con il focus sia nella sidebar sia sul canvas; nessun conflitto osservato con i menu di sistema.
+- Foto orizzontale: originale 3:2 e "Original · 6240 × 4160 px"; tornando alla foto 1 l'originale è di nuovo quello verticale, mai quello della foto precedente.
+- Dopo la chiusura Edit › Undo ripristina il formato precedente (Portrait Post): vedere l'originale non ha aggiunto passi alla cronologia.
+- Accessibilità: l'interruttore è esposto come `AXToggle` "Show Original"; il canvas, con l'originale visibile, come elemento "Original".
+
+Non verificati: VoiceOver reale (solo albero di accessibilità), confronto dei byte di export prima e dopo nell'app (coperto dal test del model, il pannello di salvataggio richiede il controllo a schermo intero), toolbar alla larghezza minima, tema scuro, lingua italiana a schermo, macOS 14/15.
 
 ## Sfondo del canvas dal menu contestuale (#12) — 1 dicembre 2026
 
