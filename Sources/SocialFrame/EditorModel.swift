@@ -69,9 +69,223 @@ final class EditorModel: ObservableObject {
         try await Task.detached(priority: .userInitiated) {
             try AutoLevelEstimator().estimate(document: document, preset: preset, edit: edit)
         }.value
-    }, readOrigin: @escaping @Sendable (URL) -> FileOrigin? = { FileOrigin.read($0) }) {
+    }, readOrigin: @escaping @Sendable (URL) -> FileOrigin? = { FileOrigin.read($0) },
+         importEnvironment: ImportEnvironment = .system) {
         self.estimateLevel = estimateLevel
         self.readOrigin = readOrigin
+        self.importEnvironment = importEnvironment
+    }
+
+    // MARK: - Copia all'import (F-17, ADR-021)
+
+    /// Volumi, spazio e copia dei file: iniettati per i test.
+    private let importEnvironment: ImportEnvironment
+    /// Foglio d'import per foto su un disco esterno o rimovibile, con la spunta di copia.
+    @Published var showExternalImport = false
+    /// Spunta "Copia le foto sul Mac prima di importarle": selezionata in partenza, mai ricordata.
+    @Published var copyBeforeImport = true
+    @Published private(set) var isCopying = false
+    /// La scelta della spunta viaggia con l'import in attesa fino all'ultima conferma.
+    private var pendingCopy = false
+    private var copyTask: Task<Void, Never>?
+    /// Scelta della cartella: `nil` usa il pannello di sistema; i test la sostituiscono.
+    var copyFolderPicker: ((_ initial: URL, _ completion: @escaping (URL?) -> Void) -> Void)?
+    static let lastCopyFolderKey = "lastCopyFolder"
+
+    /// Almeno un file sta su un disco esterno o rimovibile. Legge solo le proprietà del volume
+    /// dei file e delle cartelle scelti, non il loro contenuto.
+    private func offersCopy(_ urls: [URL]) -> Bool {
+        urls.contains { importEnvironment.volume($0)?.isExternal == true }
+    }
+
+    /// Scelta fatta nel foglio, eseguita quando il foglio è chiuso del tutto.
+    private var externalChoice: ImportMode?
+
+    /// Pulsante del foglio: chiude il foglio e ricorda la scelta. Il pannello della cartella e
+    /// la conferma di sostituzione sono a loro volta fogli: aperti mentre questo si chiude,
+    /// AppKit li scarterebbe senza errori e l'import resterebbe sospeso.
+    func chooseExternalImport(_ mode: ImportMode) {
+        externalChoice = mode
+        showExternalImport = false
+    }
+
+    /// `onDismiss` del foglio: esegue la scelta o, senza scelta (Annulla, Esc), annulla l'import.
+    func externalImportSheetDidClose() {
+        guard let mode = externalChoice else { cancelReplacement(); return }
+        externalChoice = nil
+        importExternal(mode)
+    }
+
+    /// Risposta del foglio: con un set aperto Aggiungi o Sostituisci, senza set Importa.
+    func importExternal(_ mode: ImportMode) {
+        guard !pendingImportURLs.isEmpty else { return }
+        showExternalImport = false
+        pendingCopy = copyBeforeImport
+        if mode == .append {
+            addPendingImport()
+        } else if items.isEmpty {
+            proceedImport(pendingImportURLs, mode: .replace)
+        } else {
+            replaceSetWithPendingImport()
+        }
+    }
+
+    /// Ultimo passo prima dell'import: con la spunta chiede la cartella e copia.
+    private func proceedImport(_ urls: [URL], mode: ImportMode) {
+        guard pendingCopy else { startImport(urls, mode: mode); return }
+        pendingCopy = false
+        let initial = initialCopyFolder
+        let completion: (URL?) -> Void = { [weak self] folder in
+            guard let self else { return }
+            if let folder { self.copyImport(urls, to: folder, mode: mode) } else { self.cancelReplacement() }
+        }
+        if let copyFolderPicker {
+            copyFolderPicker(initial, completion)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        // Senza cartella iniziale il pannello riparte dall'ultima visitata, cioè la scheda.
+        panel.directoryURL = initial
+        panel.prompt = L10n.text("Copia qui")
+        panel.message = L10n.text("Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco.")
+        let handler: (NSApplication.ModalResponse) -> Void = { response in
+            completion(response == .OK ? panel.url : nil)
+        }
+        // Mai `keyWindow`: subito dopo il foglio d'import è ancora la finestra del foglio, che
+        // si sta chiudendo, e il pannello attaccato a lei non comparirebbe.
+        let windows = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
+        if let window = windows.first(where: \.isMainWindow) ?? windows.first {
+            panel.beginSheetModal(for: window, completionHandler: handler)
+        } else {
+            panel.begin(completionHandler: handler)
+        }
+    }
+
+    /// Ultima cartella usata per una copia se esiste ancora e sta sul Mac, altrimenti Immagini.
+    private var initialCopyFolder: URL {
+        let manager = FileManager.default
+        var isDirectory: ObjCBool = false
+        if let path = UserDefaults.standard.string(forKey: Self.lastCopyFolderKey),
+           manager.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            if importEnvironment.volume(url)?.isExternal != true { return url }
+        }
+        return manager.urls(for: .picturesDirectory, in: .userDomainMask).first ?? manager.homeDirectoryForCurrentUser
+    }
+
+    private enum CopyPreparation {
+        case ready([CopyPlan.Entry], tooLarge: [String])
+        case sameVolume
+        case notEnoughSpace(needed: Int64, available: Int64)
+    }
+
+    /// Copia nella cartella i file che stanno su un disco esterno o rimovibile, poi importa le
+    /// copie (e gli altri file dalla loro posizione) con il modo scelto. Mai sovrascritture; i
+    /// file identici già presenti si riusano. Fuori dal MainActor, interrompibile tra un file e
+    /// l'altro: le copie complete entrano comunque nel set.
+    func copyImport(_ urls: [URL], to folder: URL, mode: ImportMode) {
+        guard !isCopying else { return }
+        importTask?.cancel()
+        pendingImportURLs = []
+        showImportChoice = false; showReplacementConfirmation = false; showExternalImport = false
+        isImporting = true
+        isCopying = true
+        status = L10n.text("Preparazione della copia…")
+        let environment = importEnvironment
+        copyTask = Task {
+            let preparation = await Task.detached(priority: .userInitiated) { () -> CopyPreparation in
+                let files = PhotoImport.expand(urls)
+                let destination = environment.volume(folder)
+                var volumes: [URL: VolumeInfo] = [:]
+                for file in files { volumes[file] = environment.volume(file) }
+                let external = { (url: URL) in volumes[url]?.isExternal == true }
+                if let destination, files.contains(where: { external($0) && volumes[$0]?.id == destination.id }) {
+                    return .sameVolume
+                }
+                var tooLarge: [String] = []
+                let plan = CopyPlan.make(files: files, into: folder, isExternal: external,
+                                         fileExists: { FileManager.default.fileExists(atPath: $0.path) },
+                                         sameContents: CopyPlan.sameContents).filter { entry in
+                    // Oltre il limite di F-01 il file non si aprirebbe: non si copia.
+                    guard case .copy(let source, _) = entry,
+                          let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+                          size > 512_000_000 else { return true }
+                    tooLarge.append(source.lastPathComponent)
+                    return false
+                }
+                let needed = plan.reduce(Int64(0)) { total, entry in
+                    guard case .copy(let source, _) = entry else { return total }
+                    return total + Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+                }
+                if let available = environment.availableCapacity(folder), needed > available {
+                    return .notEnoughSpace(needed: needed, available: available)
+                }
+                return .ready(plan, tooLarge: tooLarge)
+            }.value
+            let entries: [CopyPlan.Entry], tooLarge: [String]
+            switch preparation {
+            case .ready(let plan, let large): entries = plan; tooLarge = large
+            case .sameVolume:
+                finishCopy(L10n.text("Scegli una cartella sul Mac: quella scelta sta sullo stesso disco delle foto."))
+                return
+            case .notEnoughSpace(let needed, let available):
+                let format = ByteCountFormatter.string(fromByteCount:countStyle:)
+                finishCopy(L10n.format("Spazio insufficiente nella cartella scelta: servono %@, disponibili %@.",
+                                       format(needed, .file), format(available, .file)))
+                return
+            }
+            UserDefaults.standard.set(folder.path, forKey: Self.lastCopyFolderKey)
+            let total = entries.filter { if case .copy = $0 { true } else { false } }.count
+            var imported: [URL] = []
+            var failures = tooLarge.map { (name: $0, message: SocialCoreError.tooLarge.localizedDescription) }
+            var copied = 0, interrupted = false
+            for entry in entries {
+                guard case .copy(let source, let destination) = entry else { imported.append(entry.importedURL); continue }
+                if Task.isCancelled { interrupted = true; break }
+                status = L10n.format("Copia %d di %d…", copied + 1, total)
+                do {
+                    let result = try await Task.detached(priority: .userInitiated) {
+                        let access = source.startAccessingSecurityScopedResource()
+                        defer { if access { source.stopAccessingSecurityScopedResource() } }
+                        return try CopyPlan.perform(source, to: destination, using: environment.copyFile)
+                    }.value
+                    imported.append(result)
+                    copied += 1
+                } catch {
+                    failures.append((name: source.lastPathComponent, message: error.localizedDescription))
+                }
+            }
+            isCopying = false
+            copyTask = nil
+            let note = interrupted ? L10n.format("Copia interrotta: %d di %d file copiati.", copied, total) : nil
+            guard !imported.isEmpty else {
+                finishCopy(note ?? (failures.isEmpty ? L10n.text("Nessuna immagine trovata.")
+                    : L10n.format("%d file non importati:", failures.count) + "\n"
+                        + failures.map { $0.name + ": " + $0.message }.joined(separator: "\n")))
+                return
+            }
+            startImport(imported, mode: mode, earlierFailures: failures, note: note)
+        }
+    }
+
+    /// Chiude una copia che non importa nulla, con il messaggio indicato.
+    private func finishCopy(_ message: String) {
+        isCopying = false
+        isImporting = false
+        copyTask = nil
+        errorMessage = message
+        status = L10n.text("Nessuna foto importata.")
+    }
+
+    /// Interrompi copia: il file in corso finisce, i successivi non si copiano.
+    func cancelCopy() {
+        guard isCopying else { return }
+        copyTask?.cancel()
+        status = L10n.text("Interruzione della copia…")
     }
     private typealias Snapshot = EditorSnapshot
     struct PendingExportAll {
@@ -125,6 +339,20 @@ final class EditorModel: ObservableObject {
     /// Importa file o cartelle. Con un set già aperto chiede se aggiungere o sostituire.
     func open(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        guard !isCopying else {
+            status = L10n.text("Attendi la fine della copia o interrompila.")
+            return
+        }
+        if offersCopy(urls) {
+            // Una sola domanda: Aggiungi/Sostituisci (o Importa) con la spunta di copia.
+            pendingImportURLs = urls
+            copyBeforeImport = true
+            externalChoice = nil
+            showImportChoice = false
+            showExternalImport = true
+            return
+        }
+        pendingCopy = false
         if items.isEmpty {
             startImport(urls, mode: .replace)
         } else {
@@ -136,7 +364,8 @@ final class EditorModel: ObservableObject {
     func addPendingImport() {
         let urls = pendingImportURLs
         guard !urls.isEmpty else { return }
-        startImport(urls, mode: .append)
+        showImportChoice = false
+        proceedImport(urls, mode: .append)
     }
 
     func replaceSetWithPendingImport() {
@@ -145,20 +374,23 @@ final class EditorModel: ObservableObject {
         if hasUnexportedItems {
             showReplacementConfirmation = true
         } else {
-            startImport(pendingImportURLs, mode: .replace)
+            proceedImport(pendingImportURLs, mode: .replace)
         }
     }
 
     func cancelReplacement() {
         pendingImportURLs = []
+        pendingCopy = false
         showImportChoice = false
         showReplacementConfirmation = false
+        showExternalImport = false
     }
 
     func discardAndOpenPendingImage() {
         let urls = pendingImportURLs
         guard !urls.isEmpty else { return }
-        startImport(urls, mode: .replace)
+        showReplacementConfirmation = false
+        proceedImport(urls, mode: .replace)
     }
 
     /// "Esporta e apri…" ha qualcosa da esportare: una foto protetta leggibile. Le foto non
@@ -192,7 +424,8 @@ final class EditorModel: ObservableObject {
     /// Decodifica i file uno alla volta fuori dal MainActor: aggiunge al set quelli
     /// leggibili con la loro miniatura e attiva il primo. Con `.replace` il set
     /// precedente resta intatto finché almeno un file non è stato aperto (F-01).
-    private func startImport(_ urls: [URL], mode: ImportMode) {
+    private func startImport(_ urls: [URL], mode: ImportMode,
+                             earlierFailures: [(name: String, message: String)] = [], note: String? = nil) {
         importTask?.cancel()
         pendingImportURLs = []
         showImportChoice = false
@@ -207,7 +440,7 @@ final class EditorModel: ObservableObject {
             let files = await Task.detached(priority: .userInitiated) { PhotoImport.expand(urls) }.value
             guard !Task.isCancelled else { return }
             var seen = existing
-            var failures: [(name: String, message: String)] = []
+            var failures = earlierFailures
             var added = 0, duplicates = 0
             var activated = false
             for (index, url) in files.enumerated() {
@@ -253,7 +486,7 @@ final class EditorModel: ObservableObject {
             if !activated { isLoading = false }
             if files.isEmpty {
                 errorMessage = L10n.text("Nessuna immagine trovata.")
-            } else if files.count == 1, let failure = failures.first {
+            } else if files.count == 1, earlierFailures.isEmpty, let failure = failures.first {
                 errorMessage = failure.message
             } else if !failures.isEmpty {
                 errorMessage = L10n.format("%d file non importati:", failures.count) + "\n"
@@ -265,6 +498,7 @@ final class EditorModel: ObservableObject {
             } else if items.count > 1 {
                 status = L10n.format("Foto nel set: %d · aggiunte: %d", items.count, added)
             }
+            if let note { status += " · " + note }
         }
     }
 

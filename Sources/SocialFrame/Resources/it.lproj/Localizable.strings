@@ -224,3 +224,23 @@
 "«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "«%@» espulso: la foto aperta resta modificabile finché non cambi foto.";
 "%d foto non disponibili saltate." = "%d foto non disponibili saltate.";
 "%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.";
+
+/* Copia all’import (F-17) */
+"Copia qui" = "Copia qui";
+"Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco." = "Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco.";
+"Preparazione della copia…" = "Preparazione della copia…";
+"Scegli una cartella sul Mac: quella scelta sta sullo stesso disco delle foto." = "Scegli una cartella sul Mac: quella scelta sta sullo stesso disco delle foto.";
+"Spazio insufficiente nella cartella scelta: servono %@, disponibili %@." = "Spazio insufficiente nella cartella scelta: servono %@, disponibili %@.";
+"Copia %d di %d…" = "Copia %d di %d…";
+"Copia interrotta: %d di %d file copiati." = "Copia interrotta: %d di %d file copiati.";
+"Nessuna foto importata." = "Nessuna foto importata.";
+"Interruzione della copia…" = "Interruzione della copia…";
+"Attendi la fine della copia o interrompila." = "Attendi la fine della copia o interrompila.";
+"Interrompi copia" = "Interrompi copia";
+"Le foto già copiate entrano nel set; le altre restano sul disco." = "Le foto già copiate entrano nel set; le altre restano sul disco.";
+"Importare le foto dal disco esterno?" = "Importare le foto dal disco esterno?";
+"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.";
+"Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso." = "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso.";
+"Copia le foto sul Mac prima di importarle" = "Copia le foto sul Mac prima di importarle";
+"Dopo sceglierai la cartella. Gli originali restano sul disco." = "Dopo sceglierai la cartella. Gli originali restano sul disco.";
+"Importa" = "Importa";

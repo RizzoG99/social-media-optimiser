@@ -1,5 +1,15 @@
 # Verifica della versione 0.1
 
+## Copia facoltativa all'import (#32) — 3 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1.
+
+- `swift test --enable-code-coverage`: **148 test superati** (118 SocialFrame, 30 SocialCore). Nuovi: `CopyPlanTests` (6: regola del volume esterno, piano con riuso e suffissi, omonimi senza maiuscole, nessuna sostituzione e nessun file parziale) e `ImportCopyModelTests` (12, modello, non XCUITest: una cartella fa da scheda, l'ambiente d'import la dichiara esterna e la cartella di destinazione è iniettata).
+- `./scripts/build-app.sh`: completato.
+- **App reale** (computer use in background, non XCUITest): immagine disco exFAT `SD32` con tre JPEG in `DCIM`, aperta con `open -a`. Foglio con spunta selezionata e Importa; pannello "Copia qui" sull'ultima cartella; tre file copiati con stessi nomi e date, nessun file `._` né `.partial`; set con le copie. `hdiutil detach -force`: nessun badge, le foto restano modificabili. Riattaccata e riaperta con il set aperto: foglio con Annulla / Sostituisci il set / Aggiungi al set; Aggiungi con copia nella stessa cartella: nessuna nuova copia, "Le foto scelte sono già nel set." Set con una foto ruotata, riaperta la scheda: Sostituisci il set → conferma di sostituzione → Scarta modifiche e apri → pannello → tre copie nel set (parte di T-45, T-46 e T-47; la cartella nuova creata dal pannello non è stata provata). Annullare il pannello non importa nulla e non salva la cartella.
+- Corretto durante la prova sull'app reale: dopo Importa il pannello della cartella non compariva (aperto sulla finestra del foglio che si stava chiudendo) e l'import restava sospeso. Ora la scelta parte dall'`onDismiss` del foglio e il pannello si attacca alla finestra principale (ADR-021). I test model non potevano rilevarlo.
+- Non provati sull'app reale: scheda SD reale e SSD esterno; Interrompi copia (copia troppo rapida con file piccoli; coperto da test model con una copia lenta); spazio insufficiente, cartella sullo stesso disco e file oltre 512 MB (test model); "Esporta e apri…" seguito dalla copia (i suoi pannelli d'export usano ancora `keyWindow`); espulsione durante la copia (T-49); VoiceOver sul foglio; macOS 14/15.
+
 ## Foto non disponibili dopo l'espulsione della scheda (#31) — 3 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1.

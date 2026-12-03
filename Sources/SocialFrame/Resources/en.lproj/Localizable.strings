@@ -224,3 +224,23 @@
 "«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "“%@” ejected: the open photo stays editable until you switch photos.";
 "%d foto non disponibili saltate." = "%d unavailable photos skipped.";
 "%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d edited photos are unavailable and can’t be exported until you reinsert the disk.";
+
+/* Copia all’import (F-17) */
+"Copia qui" = "Copy Here";
+"Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco." = "Choose the folder on your Mac to copy the photos to. The originals stay on the disk.";
+"Preparazione della copia…" = "Preparing to copy…";
+"Scegli una cartella sul Mac: quella scelta sta sullo stesso disco delle foto." = "Choose a folder on your Mac: the selected one is on the same disk as the photos.";
+"Spazio insufficiente nella cartella scelta: servono %@, disponibili %@." = "Not enough space in the selected folder: %@ needed, %@ available.";
+"Copia %d di %d…" = "Copying %d of %d…";
+"Copia interrotta: %d di %d file copiati." = "Copy stopped: copied %d of %d.";
+"Nessuna foto importata." = "No photos imported.";
+"Interruzione della copia…" = "Stopping the copy…";
+"Attendi la fine della copia o interrompila." = "Wait for the copy to finish or stop it.";
+"Interrompi copia" = "Stop Copying";
+"Le foto già copiate entrano nel set; le altre restano sul disco." = "Photos already copied join the set; the others stay on the disk.";
+"Importare le foto dal disco esterno?" = "Import the photos from the external disk?";
+"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "The photos are on a card or an external disk. You can add them to the open photos, or close the current set and open only the new ones.";
+"Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso." = "The photos are on a card or an external disk. If you copy them to your Mac, you can keep editing them after you eject it.";
+"Copia le foto sul Mac prima di importarle" = "Copy the photos to your Mac before importing them";
+"Dopo sceglierai la cartella. Gli originali restano sul disco." = "You’ll choose the folder next. The originals stay on the disk.";
+"Importa" = "Import";
