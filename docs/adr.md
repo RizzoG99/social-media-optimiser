@@ -1,5 +1,23 @@
 # Decisioni architetturali (ADR)
 
+## ADR-020 — Disponibilità degli originali su volumi rimovibili
+
+**Stato:** accettato il 3 dicembre 2026 (#31). Precisa ADR-014 e ADR-018. Analisi in `docs/analisi-scheda-espulsa.md`.
+
+**Contesto:** solo la foto attiva è decodificata (ADR-014): cambiare foto ed Esporta tutto rileggono gli originali. Con una scheda espulsa dopo l'import la lettura falliva con un errore generico, senza dire che bastava reinserirla. Inoltre `Data(contentsOf:options: .mappedIfSafe)` poteva mappare il file: JPEG, PNG e HEIC si decodificano in modo differito, e un file mappato su un volume rimosso termina l'app con SIGBUS al rendering successivo (provato con `.alwaysMapped` e un'immagine disco staccata a forza).
+
+**Decisione:**
+- `PhotoItem` registra all'import la provenienza (`FileOrigin`: radice, UUID e nome del volume, percorso relativo, dimensione e data del file) e ha uno stato `PhotoAvailability` (disponibile, volume espulso, file mancante, file diverso). Come la valutazione è fuori da snapshot, cronologia, stato di esportazione ed export. `FileOrigin` è `Codable` per i progetti (#33): finché il set vive in memoria non viene salvata.
+- `VolumeMonitor`, posseduto dall'`AppDelegate`, osserva montaggio, smontaggio e rinomina in `NSWorkspace` e chiama `volumeDidMount/Unmount/Rename` del model. Il model non conosce `NSWorkspace`; il lettore della provenienza è iniettato nell'`init`, come lo stimatore dell'orizzonte. I volumi si confrontano per componenti del percorso, mai per prefisso.
+- Una foto torna disponibile solo sullo stesso volume (UUID; senza UUID stessa radice) e con dimensione e data invariate; il percorso segue il nuovo punto di montaggio. Una foto disponibile si rilegge invece senza controllo d'identità, come prima: un file modificato da un'altra app non diventa "diverso".
+- La selezione può non avere documento: `activate` accetta un documento assente, mostra la miniatura e il messaggio. `canEdit` (nessun caricamento e documento presente quando c'è una selezione) protegge ogni comando del model, non solo la UI.
+- Esporta tutto esclude le foto non disponibili tranne la foto attiva con il documento in memoria (`ExportPlan.Request.available`); un volume sparito durante l'export conta come non disponibile, non come errore. Le modifiche delle foto non disponibili restano protette: "Esporta e apri…" fa ricomparire la conferma ed è disattivato quando nessuna foto protetta si può leggere.
+- `ImageDocument.readingOptions` mappa solo da un disco interno, non rimovibile e non espellibile; schede (anche nel lettore integrato, che risulta interno), dischi esterni, rete e valori sconosciuti si leggono in memoria.
+
+**Alternative scartate:** avviso modale alla selezione (ripetuto scorrendo il set); saltare le foto in navigazione (incoerente con la pellicola); ripristino al solo stesso percorso (scelta dell'utente: UUID); tenere in memoria i documenti di tutte le foto della scheda (contro ADR-014); copia automatica della scheda (contro F-08; la copia facoltativa è #32); leggere sempre senza mappatura (più memoria anche dove è sicuro); polling o FSEvents.
+
+**Conseguenze:** fino a 512 MB in memoria per la foto attiva letta da un volume esterno; nessuna notifica per file spostati o volumi di rete caduti senza smontaggio, coperti solo dalla lettura fallita; le prove usano immagini disco, non una scheda reale.
+
 ## ADR-019 — Progetto Xcode accanto al package
 
 **Stato:** accettato il 3 dicembre 2026 (#17).

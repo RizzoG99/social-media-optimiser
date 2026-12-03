@@ -68,11 +68,16 @@ struct EditorView: View {
         }
         .confirmationDialog("Esportare le modifiche prima di sostituire il set?", isPresented: model.binding(\.showReplacementConfirmation), titleVisibility: .visible) {
             Button("Esporta e apri…", action: model.exportAndOpenPendingImage)
-                .disabled(state.isExporting)
+                .disabled(!state.canExportBeforeReplacing)
             Button("Scarta modifiche e apri", role: .destructive, action: model.discardAndOpenPendingImage)
             Button("Annulla", role: .cancel, action: model.cancelReplacement)
         } message: {
-            Text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
+            if state.unavailableProtectedCount > 0 {
+                Text(L10n.text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
+                     + " " + L10n.format("%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.", state.unavailableProtectedCount))
+            } else {
+                Text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
+            }
         }
         .confirmationDialog("Rimuovere la foto dal set?", isPresented: model.binding(\.showRemovalConfirmation), titleVisibility: .visible) {
             Button("Rimuovi", role: .destructive, action: model.confirmRemoval)
@@ -355,7 +360,11 @@ struct EditorCanvas: View {
                     .onAppear { updateFittedScale(fitScale) }
                     .onChange(of: fitScale) { _, scale in updateFittedScale(scale) }
             }
+            .overlay { if let message = model.unavailableMessage { UnavailableNotice(message: message) } }
             .transition(reduceMotion ? .identity : .opacity)
+        } else if let message = model.unavailableMessage {
+            // Foto non disponibile senza miniatura (F-16): mai l'invito ad aprire foto.
+            UnavailableNotice(message: message)
         } else if model.document == nil {
             ContentUnavailableView {
                 Label("Dai spazio alle tue foto", systemImage: "crop.rotate")
@@ -895,5 +904,29 @@ private struct PrecisionAdjustment: View {
                     .accessibilityLabel(L10n.format("Aumenta %@", title)).disabled(value >= range.upperBound)
             }.controlSize(.small)
         }
+    }
+}
+
+/// Messaggio sul canvas per una foto selezionata il cui originale non è raggiungibile (F-16).
+/// Nel livello contenuto: fondo pieno come l'etichetta "Originale", non vetro (ADR-013).
+struct UnavailableNotice: View {
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "externaldrive.badge.xmark")
+                .font(.system(size: 30))
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.callout.weight(.medium))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .frame(maxWidth: 360)
+        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("unavailable-notice")
     }
 }

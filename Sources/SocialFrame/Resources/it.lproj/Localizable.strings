@@ -213,3 +213,14 @@
 "Mi piace e vai alla successiva" = "Mi piace e vai alla successiva";
 "Non mi piace e vai alla successiva" = "Non mi piace e vai alla successiva";
 "Mi piace (filtro)" = "Mi piace";
+
+/* Foto non disponibili (F-16) */
+"Reinserisci «%@» per modificare questa foto." = "Reinserisci «%@» per modificare questa foto.";
+"Il file «%@» non si trova più in «%@». È stato spostato, rinominato o eliminato." = "Il file «%@» non si trova più in «%@». È stato spostato, rinominato o eliminato.";
+"Al posto di «%@» c’è un file diverso." = "Al posto di «%@» c’è un file diverso.";
+"Non disponibile: «%@» espulso" = "Non disponibile: «%@» espulso";
+"Non disponibile: file mancante" = "Non disponibile: file mancante";
+"Non disponibile: file diverso" = "Non disponibile: file diverso";
+"«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "«%@» espulso: la foto aperta resta modificabile finché non cambi foto.";
+"%d foto non disponibili saltate." = "%d foto non disponibili saltate.";
+"%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.";

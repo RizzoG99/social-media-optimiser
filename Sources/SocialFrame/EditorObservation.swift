@@ -41,6 +41,10 @@ struct ShellValues: Equatable {
     var errorMessage: String?
     var showImportChoice: Bool
     var showReplacementConfirmation: Bool
+    /// Foto modificate non disponibili, citate dalla conferma di sostituzione (F-16).
+    var unavailableProtectedCount: Int
+    /// "Esporta e apri…" ha foto protette leggibili da esportare (F-16).
+    var canExportBeforeReplacing: Bool
     var showRemovalConfirmation: Bool
     var showExportConflicts: Bool
     var exportConflictCount: Int
@@ -60,6 +64,8 @@ struct ShellValues: Equatable {
         errorMessage = model.errorMessage
         showImportChoice = model.showImportChoice
         showReplacementConfirmation = model.showReplacementConfirmation
+        unavailableProtectedCount = model.unavailableProtectedCount
+        canExportBeforeReplacing = model.canExportBeforeReplacing
         showRemovalConfirmation = model.showRemovalConfirmation
         showExportConflicts = model.showExportConflicts
         exportConflictCount = model.pendingExportAll?.conflictCount ?? 0
@@ -119,13 +125,16 @@ struct FilmstripValues: Equatable {
         let thumbnail: NSImage?
         let status: PhotoStatus
         let rating: PhotoRating
+        /// Originale raggiungibile o no (F-16).
+        let availability: PhotoAvailability
         /// Larghezza su altezza del formato della foto: decide la larghezza della cella
         /// prima e dopo l'arrivo della miniatura.
         let aspect: CGFloat
 
         static func == (lhs: Cell, rhs: Cell) -> Bool {
             lhs.id == rhs.id && lhs.url == rhs.url && lhs.thumbnail === rhs.thumbnail &&
-                lhs.status == rhs.status && lhs.rating == rhs.rating && lhs.aspect == rhs.aspect
+                lhs.status == rhs.status && lhs.rating == rhs.rating && lhs.availability == rhs.availability &&
+                lhs.aspect == rhs.aspect
         }
     }
     /// Solo le foto che il filtro lascia visibili (#16).
@@ -140,7 +149,7 @@ struct FilmstripValues: Equatable {
             // Il formato della foto attiva vive nell'editor, non ancora nell'item.
             let preset = item.id == model.selectedItemID ? model.preset : item.preset
             return Cell(id: item.id, url: item.url, thumbnail: item.thumbnail, status: model.photoStatus(of: item),
-                        rating: item.rating, aspect: CGFloat(preset.width) / CGFloat(preset.height))
+                        rating: item.rating, availability: item.availability, aspect: CGFloat(preset.width) / CGFloat(preset.height))
         }
         selectedID = model.selectedItemID
         isExporting = model.isExporting

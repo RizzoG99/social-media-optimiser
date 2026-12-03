@@ -92,3 +92,15 @@ Questa matrice comprende scenari automatici e manuali. Lo stato di esecuzione è
 | T-35 | Aprire `SocialFrame.xcodeproj`, schema SocialFrame del progetto, Run in Debug e build Release | App con icona, interfaccia nella lingua di sistema (italiano con `-AppleLanguages (it)`), barra e vetro di sistema; `xcrun vtool -show-build` riporta `minos 14.0` e l'SDK reale senza `vtool`; nessun bundle di test nelle risorse. |
 | T-36 | Aggiungere una lingua UI in `Sources/SocialFrame/Resources` senza aggiornare il progetto | `XcodeProjectTests` fallisce finché la lingua non è nei gruppi varianti del progetto e in `CFBundleLocalizations`. |
 | T-37 | `swift test --enable-code-coverage`, `./scripts/build-app.sh` e `SOCIALFRAME_UNIVERSAL=1 ./scripts/build-app.sh` dopo la modifica del package | Comandi e percorso del bundle invariati; binario universale con SDK reale registrato da `vtool`. |
+
+## Foto non disponibili (F-16, ADR-020)
+
+| ID | Scenario | Risultato atteso |
+|---|---|---|
+| T-38 | Importare 4 foto da una scheda, modificarne 2 (una attiva), espellere la scheda | Le 4 celle mostrano il badge e VoiceOver legge "non disponibile, scheda «NOME» espulsa"; la foto attiva resta modificabile, la barra di stato lo spiega; nessun badge "modificata" cambia. |
+| T-39 | Dopo T-38, scorrere con ⌘→ e selezionare una foto non disponibile; valutarla con P e rimuoverne un'altra | Nessun avviso modale; miniatura con "Reinserisci «NOME»…"; modifica ed export singolo disattivati; valutazione applicata; rimozione con conferma se ha modifiche. |
+| T-40 | Reinserire la scheda; ripetere con un volume omonimo già montato (percorso `NOME 1`) e con una rinomina nel Finder | Le foto tornano disponibili con modifiche, preset, cronologia e valutazione; selezionandole si aprono; i percorsi aggiornati non creano doppioni all'import. |
+| T-41 | Inserire un'altra scheda con lo stesso nome di volume e gli stessi nomi di file | Le foto restano non disponibili con motivo "file diverso"; nessuna foto si apre con le modifiche di un'altra. |
+| T-42 | Esporta tutto con la scheda espulsa: foto attiva modificata, altre non disponibili, una rifiutata; poi tutte non disponibili tranne una rifiutata | Esportata la foto attiva; non disponibili e rifiutata saltate ed elencate a parte nel riepilogo; nessuna domanda di conflitto per i loro nomi; nel secondo caso il comando è disabilitato. Con "Esporta e apri…" la conferma di sostituzione ricompare indicando le foto non disponibili con modifiche. |
+| T-43 | Con la scheda montata, rinominare o spostare nel Finder il file di una foto non attiva e selezionarla; poi rimetterlo a posto e riselezionarla | Messaggio "file mancante" senza errore generico; al ritorno del file la foto si apre. Un file corrotto dà invece l'errore di oggi. |
+| T-44 | Foto JPEG attiva da un volume esterno; espellere a forza (`hdiutil detach -force` per un'immagine disco, o togliere la scheda), poi trascinare, Autolivella, Mostra originale, esportare | Nessun crash; anteprima, analisi ed export usano i dati in memoria; export con le dimensioni del preset. |

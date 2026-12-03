@@ -1,5 +1,15 @@
 # Verifica della versione 0.1
 
+## Foto non disponibili dopo l'espulsione della scheda (#31) — 3 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1.
+
+- `swift test --enable-code-coverage`: **130 test superati** (100 SocialFrame, 30 SocialCore). Nuovi: `VolumeAvailabilityTests` (19, modello, non XCUITest: una cartella temporanea fa da scheda con uno UUID di volume simulato e gli eventi di montaggio si chiamano sul model) e `ReadingOptionsTests` (2).
+- `./scripts/build-app.sh`: completato.
+- **App reale** (computer use in background, non XCUITest): immagine disco exFAT da 64 MB `SDTEST` con tre JPEG in `DCIM/100TEST`, aperti con `open -a`. Livella +0,2° sulla seconda foto, ritorno alla prima. `hdiutil detach -force`: nessun crash; le tre celle mostrano il badge, la barra di stato dice che la foto aperta resta modificabile. Selezionata la seconda: miniatura con "Reinsert “SDTEST” to edit this photo.", controlli di modifica disattivati, Livella 0,2 conservato. `hdiutil attach` dello stesso file: badge spariti, la foto selezionata si riapre con la sua modifica e i controlli riattivati (T-38, T-39, T-40 allo stesso percorso, parte di T-44).
+- Corretto dopo la revisione: con sole foto non disponibili da proteggere "Esporta e apri…" è disattivato (prima chiudeva la conferma senza fare nulla e l'import restava in sospeso); un errore di lettura di un'altra foto non svuota più l'editor quando è selezionata una foto non disponibile. Coperti da test model, non provati sull'app reale.
+- Non provati: scheda SD reale (lettore integrato o USB) e scheda tolta fisicamente; rimontaggio come `NOME 1` e rinomina nel Finder sull'app reale (coperti dai test model); un'altra scheda con gli stessi nomi (T-41); Esporta tutto ed "Esporta e apri…" sull'app reale (T-42, coperti in parte dai test model); VoiceOver sul badge; macOS 14/15. Il SIGBUS con lettura mappata è documentato dalla prova dell'analisi, non da un test automatico.
+
 ## Release 0.1.0 pubblicata (#19) — 3 dicembre 2026
 
 DMG firmati Developer ID e notarizzati, costruiti dal commit `c4c1138` (tag `v0.1.0`) con Xcode 27.2 su macOS 27.2.1; checksum, notarizzazione e controlli di Gatekeeper in [rilascio.md](rilascio.md#release-010--3-dicembre-2026).
