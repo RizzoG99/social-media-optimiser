@@ -29,3 +29,26 @@ jobs:
         run: swift test --enable-code-coverage
       - name: Build application bundle
         run: ./scripts/build-app.sh
+      - name: Build Xcode project
+        # Stesso Xcode fissato sopra. Senza firma: in CI serve solo provare che il progetto
+        # costruisce l'app con risorse, lingue e SDK reale (ADR-019).
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath .build/xcode \
+            CODE_SIGNING_ALLOWED=NO build
+          app=.build/xcode/Build/Products/Release/SocialFrame.app
+          xcrun vtool -show-build "$app/Contents/MacOS/SocialFrame"
+          sdk_major="$(xcrun vtool -show-build "$app/Contents/MacOS/SocialFrame" | awk '$1 == "sdk" { split($2, v, "."); print v[1]; exit }')"
+          if (( sdk_major < 26 )); then
+            echo "::error::Xcode app records sdk $sdk_major: the system design of macOS 26+ would be disabled."
+            exit 1
+          fi
+          for resource in it.lproj en.lproj SocialFrame_SocialCore.bundle SocialFrame_SocialFrame.bundle AppIcon.icns; do
+            [[ -e "$app/Contents/Resources/$resource" ]] || { echo "::error::Missing $resource in the Xcode app"; exit 1; }
+          done
+          if compgen -G "$app/Contents/Resources/*Tests.bundle" > /dev/null; then
+            echo "::error::Test bundles must not ship in the app"
+            exit 1
+          fi

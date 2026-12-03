@@ -1,8 +1,9 @@
 import SwiftUI
 import AppKit
 
-@main
-struct SocialFrameApp: App {
+/// Scena dell'app. Il punto d'ingresso (`@main`) sta in `App/SocialFrameMain.swift`, condiviso
+/// da SwiftPM e dal progetto Xcode (ADR-019): per questo la struttura è pubblica.
+public struct SocialFrameApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Posseduto senza osservarlo (ADR-016): con `@StateObject` la scena si ricalcolava a ogni
     /// modifica del model, ricreando la finestra, la toolbar e i menu a ogni evento di
@@ -11,12 +12,12 @@ struct SocialFrameApp: App {
     @StateObject private var menu: EditorMenuState
     @StateObject private var viewState = EditorViewState()
 
-    init() {
+    public init() {
         let model = EditorModel()
         _model = State(initialValue: model)
         _menu = StateObject(wrappedValue: EditorMenuState(model: model))
     }
-    var body: some Scene {
+    public var body: some Scene {
         // Una sola finestra: il modello è unico. Con `WindowGroup` ogni file aperto dal
         // Finder (o trascinato sull'icona nel Dock) creava una nuova finestra sullo stesso
         // `EditorModel`, ripristinata anche al riavvio; ogni modifica ridisegnava tutte le

@@ -84,3 +84,11 @@ Questa matrice comprende scenari automatici e manuali. Lo stato di esecuzione è
 | T-33 | Esporta tutto con una foto rifiutata, anche con un file omonimo nella cartella; poi tutte rifiutate | La rifiutata è saltata e indicata nel riepilogo, nessuna domanda per il suo nome; con tutte rifiutate il comando è disabilitato; Esporta… esporta comunque la foto attiva rifiutata. |
 | T-34 | Foto rifiutata con modifiche: Sostituisci il set, rimuoverla, uscire | Nessuna conferma per quella foto; il badge “modificata” resta visibile. |
 
+
+## Progetto Xcode (ADR-019)
+
+| ID | Scenario | Risultato atteso |
+|---|---|---|
+| T-35 | Aprire `SocialFrame.xcodeproj`, schema SocialFrame del progetto, Run in Debug e build Release | App con icona, interfaccia nella lingua di sistema (italiano con `-AppleLanguages (it)`), barra e vetro di sistema; `xcrun vtool -show-build` riporta `minos 14.0` e l'SDK reale senza `vtool`; nessun bundle di test nelle risorse. |
+| T-36 | Aggiungere una lingua UI in `Sources/SocialFrame/Resources` senza aggiornare il progetto | `XcodeProjectTests` fallisce finché la lingua non è nei gruppi varianti del progetto e in `CFBundleLocalizations`. |
+| T-37 | `swift test --enable-code-coverage`, `./scripts/build-app.sh` e `SOCIALFRAME_UNIVERSAL=1 ./scripts/build-app.sh` dopo la modifica del package | Comandi e percorso del bundle invariati; binario universale con SDK reale registrato da `vtool`. |

@@ -12,7 +12,7 @@ swift test --enable-code-coverage
 open .build/SocialFrame.app
 ```
 
-Puoi anche aprire `Package.swift` in Xcode, selezionare l’eseguibile SocialFrame e premere Run. Il bundle locale è firmato ad hoc: non è ancora una distribuzione notarizzata per altri Mac.
+Puoi anche aprire `SocialFrame.xcodeproj` in Xcode, scegliere lo schema SocialFrame e premere Run: costruisce la stessa app con lingue, icona e vetro di sistema; ⌘U esegue i test. Il bundle locale è firmato ad hoc: non è ancora una distribuzione notarizzata per altri Mac.
 
 ## Utilizzo
 

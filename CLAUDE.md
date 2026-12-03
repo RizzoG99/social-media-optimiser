@@ -12,6 +12,8 @@ Le regole di contributo stanno in `AGENTS.md` (importato sopra) e non vanno ripe
 swift test --enable-code-coverage          # suite completa (richiesta per cambi di codice)
 ./scripts/build-app.sh                     # build release → .build/SocialFrame.app, firmata ad hoc
 open .build/SocialFrame.app                # un'istanza già aperta non carica il nuovo binario
+xed SocialFrame.xcodeproj                  # Xcode: Run, debug, anteprime, Instruments; ⌘U esegue i test del package
+xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Release -derivedDataPath .build/xcode build
 ./scripts/release.sh 0.2.0                 # DMG universale firmato Developer ID e notarizzato (docs/rilascio.md)
 swift test list                            # identificatori dei test
 swift test --filter HorizonScenarioTests   # una classe
@@ -21,12 +23,13 @@ swift test --filter SocialFrameTests.EditorModelTests/testCropUndoRedoAndNewEdit
 - `SOCIALFRAME_FIXTURE_OUTPUT=<dir> swift test --filter HorizonScenarioTests` scrive campioni prima/dopo dell'autolivellamento in una cartella a scelta, senza toccare quelli versionati in `output/fixtures/`.
 - Nessun linter configurato. Nessuna dipendenza esterna.
 - `build-app.sh` riscrive con `vtool -set-build-version` la versione SDK nel binario: SwiftPM vi registra il deployment target (`sdk 14.0`) e AppKit disattiverebbe il design di sistema di macOS 26+. Le app avviate da `swift build`/`swift run` non mostrano quindi il vetro di sistema; controllare con `xcrun vtool -show-build .build/SocialFrame.app/Contents/MacOS/SocialFrame`.
+- `SocialFrame.xcodeproj` (ADR-019) costruisce la stessa app da Xcode con SDK reale, senza `vtool`; la release resta su `build-app.sh`. Una nuova lingua UI va aggiunta anche ai gruppi varianti del progetto e a `CFBundleLocalizations` (`XcodeProjectTests` lo controlla).
 - Nel sandbox di Claude Code, `swift build`/`swift test` falliscono con `sandbox-exec: sandbox_apply: Operation not permitted` (SwiftPM avvia un proprio sandbox per il manifest): vanno eseguiti fuori dal sandbox.
 - La CI (`.github/workflows/ci.yml`) fissa Xcode 27.1 build 27A9275 via `DEVELOPER_DIR` e fallisce se la versione differisce. Cambiare toolchain significa aggiornare insieme workflow e `docs/ci.md`.
 
 ## Architettura
 
-Due target SwiftPM: `SocialCore` (libreria, motore immagini senza UI) e `SocialFrame` (eseguibile SwiftUI). I test di `SocialFrameTests` importano l'eseguibile e lavorano su `EditorModel`, non su XCUITest.
+Tre target SwiftPM: `SocialCore` (libreria, motore immagini senza UI), `SocialFrame` (libreria SwiftUI, prodotto `SocialFrameKit`) e `SocialFrameApp` (`App/SocialFrameMain.swift`, solo `@main`; prodotto eseguibile `SocialFrame`). Lo stesso punto d'ingresso è l'unico sorgente del target app di `SocialFrame.xcodeproj` (ADR-019). I test di `SocialFrameTests` importano la libreria e lavorano su `EditorModel`, non su XCUITest.
 
 ### Motore (`Sources/SocialCore`)
 
@@ -49,7 +52,7 @@ Due target SwiftPM: `SocialCore` (libreria, motore immagini senza UI) e `SocialF
 ### Dati legati che vanno aggiornati insieme
 
 - **Preset:** dimensioni in `Preset.swift`, stato della specifica e URL fonte in `PresetInfo.swift`, guide/data in `EditorView.swift`, catalogo e fonti in `docs/preset-e-fonti.md`.
-- **Localizzazione:** due `Localizable.strings` (`Sources/SocialCore/Resources/it.lproj` per gli errori, `Sources/SocialFrame/Resources/it.lproj` per la UI). I conteggi della UI hanno anche le regole plurali in `Localizable.stringsdict` (stesse chiavi, `.strings` resta il ripiego). `L10n` legge `Bundle.module`; le etichette SwiftUI letterali leggono il bundle principale e si risolvono solo nel `.app`, perché `build-app.sh` vi copia le cartelle `.lproj`. Dettagli in `docs/localizzazione.md`.
+- **Localizzazione:** due `Localizable.strings` (`Sources/SocialCore/Resources/it.lproj` per gli errori, `Sources/SocialFrame/Resources/it.lproj` per la UI). I conteggi della UI hanno anche le regole plurali in `Localizable.stringsdict` (stesse chiavi, `.strings` resta il ripiego). `L10n` legge `Bundle.module`; le etichette SwiftUI letterali leggono il bundle principale e si risolvono solo nel `.app`, perché `build-app.sh` vi copia le cartelle `.lproj` (nel progetto Xcode sono risorse del target app). Dettagli in `docs/localizzazione.md`.
 
 ## Documentazione e procedure
 
