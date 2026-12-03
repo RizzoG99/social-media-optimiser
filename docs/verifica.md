@@ -21,7 +21,15 @@ Copia `it.socialframe.perf.after` di questa build (processo verificato con `ps`:
 - Un import con un filtro attivo riporta il filtro a Tutte (test del model `testImportResetsTheFilterSoTheNewPhotoIsVisible`).
 - Corretto durante il collaudo: il filtro Mi piace in inglese diceva "Like" come il comando; ora "Liked" (chiave `Mi piace (filtro)`).
 
-Non verificati in questa sessione: digitazione di p / P / u in un campo dell'inspector e nel nome del pannello Esporta (T-30: il focus del campo non si sposta in background mentre l'app è in primo piano e il controllo a schermo intero non è stato approvato in tempo; un tentativo con clic in background ha valutato le foto lasciando il campo invariato, ma non dimostra dove fosse il focus: inconcludente); scrittura effettiva di Esporta tutto (il pannello non si naviga in background, coperto dal test del model); menu contestuale della cella; VoiceOver reale; Aumenta contrasto e tema scuro a schermo; toolbar alla larghezza minima; lingua italiana a schermo; macOS 14/15.
+Seconda parte, con controllo a schermo intero approvato dall'utente, sulla copia reinstallata con la build finale (una sola istanza, verificato con `ps`):
+
+- T-30: nel campo Raddrizza "pPux" viene scritto per intero e nessuna foto cambia valutazione; ⌘A e ⌘X tagliano il testo. Nel nome del pannello Esporta "singola-pxu-PXU.jpg" viene scritto per intero e la valutazione della foto attiva resta invariata.
+- Menu contestuale della cella 2 (foto non attiva): Like, Dislike, Clear Rating (disattivato senza valutazione), Show ›, Remove from Set. Dislike la segna senza aprirla.
+- Esporta tutto (⌥⇧⌘E) in una cartella con `horizon-plus8-before-instagram-portrait.jpg` già presente (contenuto "old") e quella foto rifiutata: nessuna domanda sui conflitti, tre file 1080 × 1350, il file "old" intatto, barra di stato "Exported 3 of 3 photos to tutto · 1 disliked photo skipped.", badge "esportata" sulle tre foto.
+- Esporta… (⇧⌘E) della foto rifiutata attiva: file scritto, la foto resta "Non mi piace" e prende anche il badge "esportata".
+- Finestra alla larghezza minima (1020): titolo troncato con i puntini, selettore dello strumento, cinque pulsanti del gruppo e Esporta visibili, nessun overflow.
+
+Non verificati: VoiceOver reale (solo albero di accessibilità), Aumenta contrasto e tema scuro a schermo, lingua italiana a schermo, macOS 14/15.
 
 ## Mostra originale (#15) — 2 dicembre 2026
 
