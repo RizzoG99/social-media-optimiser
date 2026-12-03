@@ -1,5 +1,14 @@
 # Verifica della versione 0.1
 
+## Release 0.1.0: prova dei pacchetti (#19) — 3 dicembre 2026
+
+Toolchain locale **Xcode 27.2 (27B52)**, SDK 27.2; la CI fissa la 27.1. Stato: `main` a `54e0b19` (#10–#17) più le modifiche di release.
+
+- `swift test --enable-code-coverage`: **109 test superati** (81 SocialFrame, 28 SocialCore).
+- `./scripts/release.sh 0.1.0 --unsigned`: due DMG (universale `x86_64 arm64`, arm64 solo `arm64`), `minos 14.0`, `sdk 27.2`, versione 0.1.0, risorse identiche, nessun bundle di test, collegamento ad Applicazioni. Dimensioni e dettagli in [rilascio.md](rilascio.md#verifica-dopo-il-progetto-xcode-17--3-dicembre-2026).
+- `release.sh` ora rifiuta il percorso firmato con un albero non pulito, stampa commit e toolchain e propone il tag sul commit esplicito; le note si scrivono in un file (`--notes-file`).
+- Non ancora eseguiti: firma Developer ID, notarizzazione, `spctl`, collaudo dell'app dai DMG. Non provati: avvio su Intel o con Rosetta, macOS 14.
+
 ## Progetto Xcode (#17) — 3 dicembre 2026
 
 Modifiche: `SocialFrame` diventa libreria (prodotto `SocialFrameKit`); `@main` in `App/SocialFrameMain.swift` (target `SocialFrameApp`, prodotto eseguibile `SocialFrame`); `SocialFrame.xcodeproj` con un target app e schema condiviso; step CI di build del progetto (ADR-019). Nessun cambiamento di comportamento dell'app.

@@ -2,8 +2,8 @@
 # Prepara DMG universale e Apple Silicon firmati e notarizzati per GitHub Releases.
 # Procedura, prerequisiti e limiti in docs/rilascio.md.
 #
-#   scripts/release.sh 0.2.0              # firma, notarizza, applica il ticket
-#   scripts/release.sh 0.2.0 --unsigned   # solo pacchetto con firma ad hoc (prove)
+#   scripts/release.sh 0.1.0              # firma, notarizza, applica il ticket
+#   scripts/release.sh 0.1.0 --unsigned   # solo pacchetto con firma ad hoc (prove)
 #
 # Variabili:
 #   SOCIALFRAME_SIGN_IDENTITY   identità di firma (default: l'unica
@@ -13,7 +13,7 @@
 set -eu
 cd "${0:A:h:h}"
 
-usage() { print -u2 "Uso: scripts/release.sh <versione, es. 0.2.0> [--unsigned]"; exit 64; }
+usage() { print -u2 "Uso: scripts/release.sh <versione, es. 0.1.0> [--unsigned]"; exit 64; }
 fail() { print -u2 "Errore: $*"; exit 1; }
 
 [[ $# -ge 1 ]] || usage
@@ -31,7 +31,10 @@ OUT="$PWD/.build/release"
 DMGS=("$OUT/SocialFrame-$VERSION-universal.dmg" "$OUT/SocialFrame-$VERSION-arm64.dmg")
 PROFILE="${SOCIALFRAME_NOTARY_PROFILE:-socialframe-notary}"
 
+# Gli asset firmati devono corrispondere a un commit: il tag punterà a questo.
+COMMIT="$(git rev-parse HEAD)"
 if [[ -n "$(git status --porcelain)" ]]; then
+    (( UNSIGNED )) || fail "modifiche non committate o file non tracciati: la release si costruisce da un albero pulito (git status)."
     print -u2 "Attenzione: modifiche non committate; il pacchetto non corrisponde a un commit."
 fi
 
@@ -109,6 +112,8 @@ fi
 
 print "\nDMG pronti (SHA-256):"
 shasum -a 256 "${DMGS[@]}"
-print "\nPubblicazione (dopo il merge su main e il tag):"
-print "  git tag v$VERSION && git push origin v$VERSION"
-print "  gh release create v$VERSION \"${DMGS[1]}\" \"${DMGS[2]}\" --title \"SocialFrame $VERSION\" --generate-notes"
+print "\nCommit: $COMMIT (build $BUILD_NUMBER)"
+print "Toolchain: $(xcodebuild -version | paste -sd ' ' -), SDK macOS $(xcrun --sdk macosx --show-sdk-version)"
+print "\nPubblicazione (note di rilascio in un file, vedere docs/rilascio.md):"
+print "  git tag v$VERSION $COMMIT && git push origin v$VERSION"
+print "  gh release create v$VERSION \"${DMGS[1]}\" \"${DMGS[2]}\" --title \"SocialFrame $VERSION\" --notes-file <note.md>"
