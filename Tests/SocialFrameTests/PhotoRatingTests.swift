@@ -163,6 +163,19 @@ final class PhotoRatingTests: XCTestCase {
         XCTAssertEqual(model.sourceURL, urls[0], "The last photo falls back to the previous visible one")
     }
 
+    func testImportResetsTheFilterSoTheNewPhotoIsVisible() async throws {
+        let (model, _) = try await loadedSet(["a.png", "b.png"])
+        model.setRating(.liked)
+        model.filmstripFilter = .liked
+        let extra = try sample("c.png")
+        model.open([extra])
+        model.addPendingImport()
+        try await settled(model)
+        XCTAssertEqual(model.sourceURL, extra)
+        XCTAssertEqual(model.filmstripFilter, .all)
+        XCTAssertTrue(FilmstripValues(model).cells.contains { $0.url == extra })
+    }
+
     func testShiftShortcutsRateAndAdvanceWithoutFilter() async throws {
         let (model, urls) = try await loadedSet(["a.png", "b.png", "c.png"])
         model.setRating(.liked, advance: true)

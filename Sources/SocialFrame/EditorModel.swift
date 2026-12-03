@@ -219,6 +219,8 @@ final class EditorModel: ObservableObject {
                     added += 1
                     if !activated {
                         activated = true
+                        // La foto nuova non ha valutazione: un filtro la nasconderebbe (ADR-018).
+                        if filmstripFilter != .all { filmstripFilter = .all }
                         selectTask?.cancel(); selectTask = nil
                         activate(item, document: document)
                         isLoading = false
