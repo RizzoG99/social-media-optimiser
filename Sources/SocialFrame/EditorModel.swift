@@ -48,6 +48,10 @@ final class EditorModel: ObservableObject {
     /// Set di foto in memoria (F-11) e foto attiva nell'editor.
     @Published private(set) var items: [PhotoItem] = []
     @Published private(set) var selectedItemID: PhotoItem.ID?
+    /// Foto mostrate dalla pellicola (#16). Presentazione: non cambia set, export o cronologia.
+    @Published var filmstripFilter = FilmstripFilter.all {
+        didSet { if oldValue != filmstripFilter { revealSelection() } }
+    }
     @Published var showRemovalConfirmation = false
     @Published private(set) var pendingRemovalID: PhotoItem.ID?
     @Published var showExportConflicts = false
@@ -215,6 +219,8 @@ final class EditorModel: ObservableObject {
                     added += 1
                     if !activated {
                         activated = true
+                        // La foto nuova non ha valutazione: un filtro la nasconderebbe (ADR-018).
+                        if filmstripFilter != .all { filmstripFilter = .all }
                         selectTask?.cancel(); selectTask = nil
                         activate(item, document: document)
                         isLoading = false
@@ -246,8 +252,57 @@ final class EditorModel: ObservableObject {
     // MARK: - Set di foto
 
     var selectedIndex: Int? { items.firstIndex { $0.id == selectedItemID } }
-    var canSelectPrevious: Bool { (selectedIndex ?? 0) > 0 }
-    var canSelectNext: Bool { selectedIndex.map { $0 < items.count - 1 } ?? false }
+    var canSelectPrevious: Bool { selectedIndex.flatMap { neighbor(of: $0, step: -1) } != nil }
+    var canSelectNext: Bool { selectedIndex.flatMap { neighbor(of: $0, step: 1) } != nil }
+
+    /// Foto che il filtro lascia nella pellicola, nell'ordine del set.
+    var visibleItems: [PhotoItem] { items.filter { filmstripFilter.includes($0.rating) } }
+
+    /// Prima foto visibile prima (`step` -1) o dopo (+1) la posizione indicata, anche se la
+    /// foto in quella posizione è nascosta dal filtro.
+    private func neighbor(of index: Int, step: Int) -> PhotoItem? {
+        var position = index + step
+        while items.indices.contains(position) {
+            if filmstripFilter.includes(items[position].rating) { return items[position] }
+            position += step
+        }
+        return nil
+    }
+
+    var selectedRating: PhotoRating? { selectedIndex.map { items[$0].rating } }
+    /// La valutazione non è una modifica: resta disponibile con Mostra originale, ma non
+    /// mentre la foto scelta si sta aprendo, perché andrebbe a quella lasciata.
+    var canRate: Bool { selectedItemID != nil && !isLoading }
+
+    /// Valuta una foto del set (#16, ADR-018). Non entra in cronologia, snapshot o stato di
+    /// esportazione. Con `advance` passa alla foto successiva visibile; se il filtro nasconde
+    /// la foto attiva, passa comunque a una visibile.
+    func setRating(_ rating: PhotoRating, for id: PhotoItem.ID? = nil, advance: Bool = false) {
+        let target = id ?? selectedItemID
+        guard let target, let index = items.firstIndex(where: { $0.id == target }),
+              target != selectedItemID || canRate else { return }
+        if items[index].rating != rating { items[index].rating = rating }
+        guard target == selectedItemID else { return }
+        if advance, let next = neighbor(of: index, step: 1) {
+            select(next.id)
+        } else {
+            revealSelection()
+        }
+    }
+
+    /// Se il filtro nasconde la foto attiva passa alla successiva visibile, altrimenti alla
+    /// precedente. Senza foto visibili l'editor resta sulla foto attiva.
+    private func revealSelection() {
+        guard let index = selectedIndex, !filmstripFilter.includes(items[index].rating),
+              let next = neighbor(of: index, step: 1) ?? neighbor(of: index, step: -1) else { return }
+        select(next.id)
+    }
+
+    /// Modifiche che le conferme di sostituzione, rimozione e uscita proteggono. Le foto
+    /// "Non mi piace" non sono protette: Esporta tutto le salta (ADR-018).
+    private func isProtected(_ item: PhotoItem) -> Bool {
+        item.rating != .rejected && photoStatus(of: item) == .edited
+    }
 
     func photoStatus(of item: PhotoItem) -> PhotoStatus {
         if item.id == selectedItemID {
@@ -258,11 +313,11 @@ final class EditorModel: ObservableObject {
 
     /// Foto con modifiche non esportate in tutto il set (o la foto aperta senza set).
     var hasUnexportedItems: Bool {
-        items.isEmpty ? hasUnexportedChanges : items.contains { photoStatus(of: $0) == .edited }
+        items.isEmpty ? hasUnexportedChanges : items.contains(where: isProtected)
     }
 
-    func selectPrevious() { if let index = selectedIndex, index > 0 { select(items[index - 1].id) } }
-    func selectNext() { if let index = selectedIndex, index < items.count - 1 { select(items[index + 1].id) } }
+    func selectPrevious() { if let index = selectedIndex, let item = neighbor(of: index, step: -1) { select(item.id) } }
+    func selectNext() { if let index = selectedIndex, let item = neighbor(of: index, step: 1) { select(item.id) } }
 
     /// Apre nell'editor una foto del set, conservando modifiche e cronologia di quella
     /// lasciata. Nessuna conferma: nulla va perso.
@@ -355,7 +410,7 @@ final class EditorModel: ObservableObject {
     /// Chiede conferma solo se la foto ha modifiche non esportate.
     func requestRemoval(of id: PhotoItem.ID) {
         guard !isExporting, let item = items.first(where: { $0.id == id }) else { return }
-        if photoStatus(of: item) == .edited {
+        if isProtected(item) {
             pendingRemovalID = id
             showRemovalConfirmation = true
         } else {
@@ -387,7 +442,9 @@ final class EditorModel: ObservableObject {
             isLoading = false
             clearEditor()
         } else {
-            select(items[min(index, items.count - 1)].id)
+            // Prima la foto che prende il posto di quella rimossa, se il filtro la mostra.
+            let next = neighbor(of: index - 1, step: 1) ?? neighbor(of: index, step: -1) ?? items[min(index, items.count - 1)]
+            select(next.id)
         }
     }
 
@@ -730,7 +787,10 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    var canExportAll: Bool { !items.isEmpty && !isExporting && !isLoading && !isImporting }
+    /// Disabilitato anche quando tutte le foto sono "Non mi piace" (#16).
+    var canExportAll: Bool {
+        !isExporting && !isLoading && !isImporting && items.contains { $0.rating != .rejected }
+    }
 
     func exportAll() { chooseExportFolder() }
 
@@ -742,7 +802,9 @@ final class EditorModel: ObservableObject {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = L10n.text("Esporta qui")
-        panel.message = L10n.format("Esporta %d foto, ciascuna con il proprio formato social.", items.count)
+        let plan = ExportPlan.included(allExportRequests)
+        panel.message = L10n.format("Esporta %d foto, ciascuna con il proprio formato social.", plan.requests.count)
+        if plan.skipped > 0 { panel.message += " " + L10n.format("%d foto “Non mi piace” saltate.", plan.skipped) }
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             if response == .OK, let url = panel.url { self?.exportAll(to: url, afterSuccess: afterSuccess) }
         }
@@ -753,12 +815,15 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    private var exportRequests: [ExportPlan.Request] {
+    private var allExportRequests: [ExportPlan.Request] {
         items.map { item in
             ExportPlan.Request(itemID: item.id, source: item.url,
-                               preset: item.id == selectedItemID ? preset : item.preset)
+                               preset: item.id == selectedItemID ? preset : item.preset, rating: item.rating)
         }
     }
+
+    /// Esporta tutto salta le foto "Non mi piace" (#16).
+    private var exportRequests: [ExportPlan.Request] { ExportPlan.included(allExportRequests).requests }
 
     private var exportExtension: String { png ? "png" : "jpg" }
 
@@ -785,6 +850,7 @@ final class EditorModel: ObservableObject {
             guard let item = items.first(where: { $0.id == entry.itemID }) else { return nil }
             return (entry: entry, item: item, document: item.id == selectedItemID ? document : nil)
         }
+        let skipped = ExportPlan.included(allExportRequests).skipped
         let originals = items.map(\.url)
         let format: ExportFormat = png ? .png : .jpeg(quality: jpegQuality)
         let renderer = renderer
@@ -819,6 +885,7 @@ final class EditorModel: ObservableObject {
             }
             isExporting = false
             status = L10n.format("Esportate %d foto su %d in %@", exported, jobs.count, folder.lastPathComponent)
+            if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
             if failures.isEmpty {
                 afterSuccess?()
             } else {

@@ -44,6 +44,9 @@ struct ShellValues: Equatable {
     var showRemovalConfirmation: Bool
     var showExportConflicts: Bool
     var exportConflictCount: Int
+    /// Valutazione della foto attiva per gli interruttori della toolbar (#16).
+    var rating: PhotoRating?
+    var canRate: Bool
 
     @MainActor init(_ model: EditorModel) {
         title = model.windowTitle
@@ -60,6 +63,8 @@ struct ShellValues: Equatable {
         showRemovalConfirmation = model.showRemovalConfirmation
         showExportConflicts = model.showExportConflicts
         exportConflictCount = model.pendingExportAll?.conflictCount ?? 0
+        rating = model.selectedRating
+        canRate = model.canRate
     }
 
     var editingDisabled: Bool { !hasDocument || isLoading }
@@ -113,28 +118,34 @@ struct FilmstripValues: Equatable {
         let url: URL
         let thumbnail: NSImage?
         let status: PhotoStatus
+        let rating: PhotoRating
         /// Larghezza su altezza del formato della foto: decide la larghezza della cella
         /// prima e dopo l'arrivo della miniatura.
         let aspect: CGFloat
 
         static func == (lhs: Cell, rhs: Cell) -> Bool {
             lhs.id == rhs.id && lhs.url == rhs.url && lhs.thumbnail === rhs.thumbnail &&
-                lhs.status == rhs.status && lhs.aspect == rhs.aspect
+                lhs.status == rhs.status && lhs.rating == rhs.rating && lhs.aspect == rhs.aspect
         }
     }
+    /// Solo le foto che il filtro lascia visibili (#16).
     var cells: [Cell]
     var selectedID: PhotoItem.ID?
     var isExporting: Bool
+    var filter: FilmstripFilter
+    var canRate: Bool
 
     @MainActor init(_ model: EditorModel) {
-        cells = model.items.map { item in
+        cells = model.visibleItems.map { item in
             // Il formato della foto attiva vive nell'editor, non ancora nell'item.
             let preset = item.id == model.selectedItemID ? model.preset : item.preset
             return Cell(id: item.id, url: item.url, thumbnail: item.thumbnail, status: model.photoStatus(of: item),
-                        aspect: CGFloat(preset.width) / CGFloat(preset.height))
+                        rating: item.rating, aspect: CGFloat(preset.width) / CGFloat(preset.height))
         }
         selectedID = model.selectedItemID
         isExporting = model.isExporting
+        filter = model.filmstripFilter
+        canRate = model.canRate
     }
 }
 

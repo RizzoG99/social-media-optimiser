@@ -1,5 +1,36 @@
 # Verifica della versione 0.1
 
+## Valutazione delle foto (#16) — 3 dicembre 2026
+
+Modifiche: `PhotoRating` in `PhotoItem.rating`, fuori da snapshot, cronologia e `PhotoStatus`; `EditorModel.setRating`, `filmstripFilter`, `visibleItems`, navigazione e rimozione sulle foto visibili; `ExportPlan.included` (Esporta tutto salta le "Non mi piace"); modifiche delle rifiutate non protette dalle conferme; interruttori Mi piace / Non mi piace in toolbar, voci del menu Immagine con P / X / U e ⇧P / ⇧X, Vista › Pellicola (filtro), menu contestuale della cella, `onKeyPress` su canvas e pellicola, miniatura rifiutata attenuata con badge (ADR-018).
+
+`swift test --enable-code-coverage`: **105 test superati** (77 SocialFrame, 28 SocialCore), 14 nuovi in `PhotoRatingTests` (model, non XCUITest): valutazione per foto che sopravvive al cambio foto; valutare non svuota Ripristina e non cambia modifica, stato o avviso di uscita; Esporta tutto salta la rifiutata, non segnala il suo nome come conflitto, la indica nel riepilogo e si disabilita con tutte rifiutate; Esporta… singolo esporta una rifiutata; modifiche di una rifiutata senza conferma di rimozione; filtro che nasconde la foto attiva (successiva visibile, precedente all'ultima, nessuno spostamento senza foto visibili); ⇧X con il filtro avanza di un solo passo; valutazione ignorata mentre si apre un'altra foto; `FilmstripValues`/`ShellValues` cambiano con valutazione e filtro (ADR-016); opacità con Aumenta contrasto e valore VoiceOver; plurali it/en. `./scripts/build-app.sh` riuscito (`sdk 27.2`).
+
+Prove dei tasti senza modificatori (eseguibili di prova, non nel repository): con `NSMenuItem` "p" senza modificatori e `NSTextField` con il focus, `NSApp.sendEvent` di "p" inserisce la lettera e non attiva la voce. Ripetuta con una app SwiftUI minima (`CommandMenu`, `.keyboardShortcut("p", modifiers: [])` e `.shift`, `TextField` con il field editor come primo risponditore): il campo riceve "pP", nessuna voce scatta; senza campo con il focus la voce scatta. Un primo tentativo senza field editor attivo era inconcludente ed è stato scartato.
+
+### Collaudo dell'app reale
+
+Copia `it.socialframe.perf.after` di questa build (processo verificato con `ps`: un'istanza del worktree di #15 ancora aperta con lo stesso bundle id è stata chiusa prima, con il consenso dell'utente), lingua di sistema inglese, tema chiaro. Quattro JPG ricavati da `output/fixtures`, aperti insieme. Azioni con computer use in background; non è un XCUITest.
+
+- Toolbar: interruttori pollice su/giù nel gruppo esistente (tre gruppi), esposti come `AXToggle` "Like"/"Dislike". Like sulla foto 1: badge blu in basso a sinistra della miniatura.
+- Menu Image: Like, Dislike, Clear Rating, Like and Go to Next, Dislike and Go to Next, tra Next Photo e Remove from Set.
+- ⇧X con il focus sul canvas: foto 2 attenuata con badge rosso, editor sulla foto 3.
+- View › Filmstrip › Hide Disliked con la foto 2 attiva: la cella sparisce, l'editor passa alla foto 3; con All torna.
+- File › Export All…: il pannello dice "Export 3 photos, each with its own social format. 1 disliked photo skipped."; annullato.
+- Image › Rotate 90°, Edit › Undo, poi Dislike attivato e disattivato in toolbar, poi Edit › Redo: la rotazione torna, quindi la valutazione non ha svuotato Ripristina. Disattivare Dislike toglie la valutazione (la foto era Like: ora nessuna).
+- Un import con un filtro attivo riporta il filtro a Tutte (test del model `testImportResetsTheFilterSoTheNewPhotoIsVisible`).
+- Corretto durante il collaudo: il filtro Mi piace in inglese diceva "Like" come il comando; ora "Liked" (chiave `Mi piace (filtro)`).
+
+Seconda parte, con controllo a schermo intero approvato dall'utente, sulla copia reinstallata con la build finale (una sola istanza, verificato con `ps`):
+
+- T-30: nel campo Raddrizza "pPux" viene scritto per intero e nessuna foto cambia valutazione; ⌘A e ⌘X tagliano il testo. Nel nome del pannello Esporta "singola-pxu-PXU.jpg" viene scritto per intero e la valutazione della foto attiva resta invariata.
+- Menu contestuale della cella 2 (foto non attiva): Like, Dislike, Clear Rating (disattivato senza valutazione), Show ›, Remove from Set. Dislike la segna senza aprirla.
+- Esporta tutto (⌥⇧⌘E) in una cartella con `horizon-plus8-before-instagram-portrait.jpg` già presente (contenuto "old") e quella foto rifiutata: nessuna domanda sui conflitti, tre file 1080 × 1350, il file "old" intatto, barra di stato "Exported 3 of 3 photos to tutto · 1 disliked photo skipped.", badge "esportata" sulle tre foto.
+- Esporta… (⇧⌘E) della foto rifiutata attiva: file scritto, la foto resta "Non mi piace" e prende anche il badge "esportata".
+- Finestra alla larghezza minima (1020): titolo troncato con i puntini, selettore dello strumento, cinque pulsanti del gruppo e Esporta visibili, nessun overflow.
+
+Non verificati: VoiceOver reale (solo albero di accessibilità), Aumenta contrasto e tema scuro a schermo, lingua italiana a schermo, macOS 14/15.
+
 ## Mostra originale (#15) — 2 dicembre 2026
 
 Modifiche: `ImageRenderer.renderOriginal` (originale intero orientato, senza modifiche, entro 1400 px, proxy quando basta); `EditorModel.prepareOriginalPreview`/`originalPreview` fuori dal MainActor, una volta per documento, risultati obsoleti scartati; `EditorViewState.showsOriginal`, chiuso cambiando strumento (`didSet` di `tool`), foto o formato; interruttore in toolbar, Vista › Mostra originale (⇧⌘O), etichetta "Originale" sul canvas, barra di stato "Originale · L × A px"; comandi di modifica, scala della vista e sezioni di modifica dell'inspector disattivati mentre è visibile (ADR-017).

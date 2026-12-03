@@ -12,6 +12,8 @@ final class EditorMenuState: ObservableObject {
         var canUndo = false, canRedo = false, isAutoLeveling = false
         var canExportAll = false, canSelectPrevious = false, canSelectNext = false, hasSelection = false
         var gridStyle = CompositionGrid.thirds
+        var canRate = false, rating: PhotoRating?
+        var filmstripFilter = FilmstripFilter.all
     }
     @Published private(set) var values = Values()
     private var observation: AnyCancellable?
@@ -33,7 +35,8 @@ final class EditorMenuState: ObservableObject {
                canUndo: model.canUndo, canRedo: model.canRedo, isAutoLeveling: model.isAutoLeveling,
                canExportAll: model.canExportAll, canSelectPrevious: model.canSelectPrevious,
                canSelectNext: model.canSelectNext, hasSelection: model.selectedItemID != nil,
-               gridStyle: model.gridStyle)
+               gridStyle: model.gridStyle, canRate: model.canRate, rating: model.selectedRating,
+               filmstripFilter: model.filmstripFilter)
     }
 }
 
@@ -101,6 +104,9 @@ struct EditorCommands: Commands {
                 .keyboardShortcut("-").disabled(viewZoomDisabled || !viewState.canZoomOut)
             Divider()
             CanvasBackgroundPicker()
+            Picker("Pellicola", selection: Binding(get: { state.filmstripFilter }, set: { model.filmstripFilter = $0 })) {
+                ForEach(FilmstripFilter.allCases) { filter in Text(filter.title).tag(filter) }
+            }
             Picker("Griglia del ritaglio", selection: Binding(get: { state.gridStyle }, set: { model.gridStyle = $0 })) {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
@@ -127,6 +133,20 @@ struct EditorCommands: Commands {
             Button("Foto successiva", action: model.selectNext)
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(!state.canSelectNext)
+            Divider()
+            // Tasti di Lightroom Classic senza modificatori (#16, ADR-018). Una voce di menu con
+            // un tasto semplice scatta solo se nessuna vista lo usa: nei campi di testo si scrive.
+            Button("Mi piace") { model.setRating(.liked) }
+                .keyboardShortcut("p", modifiers: []).disabled(!state.canRate)
+            Button("Non mi piace") { model.setRating(.rejected) }
+                .keyboardShortcut("x", modifiers: []).disabled(!state.canRate)
+            Button("Togli valutazione") { model.setRating(.none) }
+                .keyboardShortcut("u", modifiers: []).disabled(!state.canRate || state.rating == PhotoRating.none)
+            Button("Mi piace e vai alla successiva") { model.setRating(.liked, advance: true) }
+                .keyboardShortcut("p", modifiers: .shift).disabled(!state.canRate)
+            Button("Non mi piace e vai alla successiva") { model.setRating(.rejected, advance: true) }
+                .keyboardShortcut("x", modifiers: .shift).disabled(!state.canRate)
+            Divider()
             Button("Rimuovi dal set") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
                 .disabled(!state.hasSelection || state.isExporting)
         }

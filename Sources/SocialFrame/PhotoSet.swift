@@ -25,6 +25,9 @@ struct PhotoItem: Identifiable {
     var exportedSnapshot: EditorSnapshot?
     /// Miniatura del risultato modificato, mai esportata.
     var thumbnail: NSImage?
+    /// Valutazione (#16, ADR-018): vive solo qui, anche per la foto attiva. Non è una
+    /// modifica: fuori da snapshot, cronologia e stato di esportazione.
+    var rating = PhotoRating.none
 
     init(url: URL, preset: Preset) {
         self.url = url
@@ -45,6 +48,35 @@ enum PhotoStatus: Equatable {
     }
 }
 
+/// Valutazione di una foto del set (#16), come Scelta/Rifiutata di Lightroom Classic.
+enum PhotoRating: Equatable {
+    case none, liked, rejected
+}
+
+/// Filtro della pellicola (#16): cambia solo le foto mostrate, mai il set o l'export.
+enum FilmstripFilter: String, CaseIterable, Identifiable {
+    case all, liked, hideRejected
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return L10n.text("Tutte")
+        // Chiave propria: in inglese il filtro è "Liked", il comando "Like".
+        case .liked: return L10n.text("Mi piace (filtro)")
+        case .hideRejected: return L10n.text("Nascondi rifiutate")
+        }
+    }
+
+    func includes(_ rating: PhotoRating) -> Bool {
+        switch self {
+        case .all: return true
+        case .liked: return rating == .liked
+        case .hideRejected: return rating != .rejected
+        }
+    }
+}
+
 enum ImportMode { case append, replace }
 
 enum ExportConflictResolution { case replace, keepBoth }
@@ -55,6 +87,14 @@ enum ExportPlan {
         let itemID: PhotoItem.ID
         let source: URL
         let preset: Preset
+        var rating = PhotoRating.none
+    }
+
+    /// Esporta tutto salta le foto "Non mi piace" (#16): richieste da esportare e numero
+    /// di quelle saltate.
+    static func included(_ requests: [Request]) -> (requests: [Request], skipped: Int) {
+        let kept = requests.filter { $0.rating != .rejected }
+        return (kept, requests.count - kept.count)
     }
 
     struct Entry: Equatable {

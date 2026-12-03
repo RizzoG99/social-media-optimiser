@@ -72,3 +72,15 @@ Questa matrice comprende scenari automatici e manuali. Lo stato di esecuzione è
 | T-26 | Esporta tutto nella cartella degli originali con un nome che coincide con un originale del set | L’originale resta intatto; la copia riceve un suffisso. |
 | T-27 | Uscire con foto modificate e non esportate | Avviso con Esci/Annulla; senza modifiche non esportate l’app esce subito. |
 
+## Valutazione delle foto (F-15, ADR-018)
+
+| ID | Scenario | Risultato atteso |
+|---|---|---|
+| T-28 | Valutare con toolbar, menu Immagine, menu contestuale e tasti P / X / U su canvas e pellicola; cambiare foto e tornare | Ogni foto conserva la propria valutazione; badge e attenuazione in pellicola; VoiceOver legge valutazione e stato; interruttori della toolbar seguono la foto attiva. |
+| T-29 | Modificare, ⌘Z, poi valutare; ⌘Z e ⇧⌘Z | La valutazione non entra in cronologia: Ripristina resta disponibile, ⌘Z non la toglie, il badge di stato non cambia. |
+| T-30 | Scrivere “p”, “x”, “u” nei campi dell’inspector e nel nome del pannello Esporta; ⌘X in un campo | Il testo si inserisce, nessuna valutazione; ⌘X taglia. |
+| T-31 | ⇧P / ⇧X in sequenza, anche con Nascondi rifiutate | Valuta e passa alla successiva visibile, un solo passo; all’ultima foto resta lì. |
+| T-32 | Filtro Mi piace / Nascondi rifiutate, anche senza foto visibili | Set ed export invariati; la foto attiva nascosta lascia il posto alla successiva visibile; senza foto visibili messaggio e Mostra tutte, l’editor resta sulla foto. |
+| T-33 | Esporta tutto con una foto rifiutata, anche con un file omonimo nella cartella; poi tutte rifiutate | La rifiutata è saltata e indicata nel riepilogo, nessuna domanda per il suo nome; con tutte rifiutate il comando è disabilitato; Esporta… esporta comunque la foto attiva rifiutata. |
+| T-34 | Foto rifiutata con modifiche: Sostituisci il set, rimuoverla, uscire | Nessuna conferma per quella foto; il badge “modificata” resta visibile. |
+
