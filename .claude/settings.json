@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__ccd_pr__get_status",
+      "mcp__computer-use__app_screenshot",
+      "Bash(adb devices)",
+      "Bash(xcrun simctl list *)",
+      "Bash(gh project item-list *)",
+      "Bash(gh project field-list *)",
+      "Bash(rtk git status *)",
+      "Bash(xcrun xcresulttool get *)",
+      "Bash(xcrun vtool -show-build *)",
+      "Bash(rtk git diff *)",
+      "Bash(gh project view *)",
+      "Bash(rtk grep *)",
+      "Bash(rtk ls *)",
+      "mcp__ccd_session_mgmt__search_session_transcripts",
+      "Bash(rtk proxy ls *)",
+      "Bash(rtk proxy grep *)",
+      "mcp__computer-use__app_list_windows",
+      "mcp__ccd_session_mgmt__list_events",
+      "Bash(defaults read *)",
+      "Bash(plutil -lint *)",
+      "Bash(gh project list *)",
+      "mcp__ccd_session_mgmt__list_sessions"
+    ]
+  }
+}
