@@ -25,6 +25,15 @@ struct FilmstripView: View {
                         }
                         .id(cell.id)
                         .contextMenu {
+                            Button(L10n.text("Mi piace"), systemImage: "hand.thumbsup") { model.setRating(.liked, for: cell.id) }
+                                .disabled(cell.rating == .liked || !canRate(cell))
+                            Button(L10n.text("Non mi piace"), systemImage: "hand.thumbsdown") { model.setRating(.rejected, for: cell.id) }
+                                .disabled(cell.rating == .rejected || !canRate(cell))
+                            Button(L10n.text("Togli valutazione")) { model.setRating(.none, for: cell.id) }
+                                .disabled(cell.rating == .none || !canRate(cell))
+                            Divider()
+                            filterPicker
+                            Divider()
                             Button(L10n.text("Rimuovi dal set"), systemImage: "minus.circle", role: .destructive) {
                                 model.requestRemoval(of: cell.id)
                             }
@@ -34,6 +43,16 @@ struct FilmstripView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+            }
+            .overlay {
+                if strip.values.cells.isEmpty {
+                    // Il filtro nasconde tutte le foto: l'editor resta sulla foto attiva.
+                    HStack(spacing: 8) {
+                        Text(L10n.text("Nessuna foto con questo filtro."))
+                            .foregroundStyle(.secondary)
+                        Button(L10n.text("Mostra tutte")) { model.filmstripFilter = .all }
+                    }
+                }
             }
             .frame(height: 92)
             // Come il canvas: niente miniature sotto l'inspector flottante.
@@ -50,6 +69,7 @@ struct FilmstripView: View {
                 default: break
                 }
             }
+            .onKeyPress(characters: RatingKeys.characters) { RatingKeys.handle($0, model: model) }
             .onDeleteCommand {
                 if let id = model.selectedItemID { model.requestRemoval(of: id) }
             }
@@ -58,10 +78,44 @@ struct FilmstripView: View {
                 if reduceMotion { proxy.scrollTo(id, anchor: .center) }
                 else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
             }
+            .contextMenu { filterPicker }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.text("Pellicola"))
             .accessibilityIdentifier("filmstrip")
         }
+    }
+}
+
+extension FilmstripView {
+    /// La foto attiva non si valuta mentre si apre un'altra foto (`EditorModel.canRate`).
+    private func canRate(_ cell: FilmstripValues.Cell) -> Bool {
+        cell.id != strip.values.selectedID || strip.values.canRate
+    }
+
+    private var filterPicker: some View {
+        Picker(L10n.text("Mostra"), selection: model.binding(\.filmstripFilter)) {
+            ForEach(FilmstripFilter.allCases) { filter in Text(filter.title).tag(filter) }
+        }
+    }
+}
+
+/// Tasti di valutazione di Lightroom Classic (#16): P Mi piace, X Non mi piace, U togli
+/// valutazione; con ⇧ P e X passano alla foto successiva. Solo su canvas e pellicola: nei
+/// campi di testo si scrive (ADR-018).
+enum RatingKeys {
+    static let characters = CharacterSet(charactersIn: "pPxXuU")
+
+    @MainActor static func handle(_ press: KeyPress, model: EditorModel) -> KeyPress.Result {
+        // ⌘X, ⌥P e simili restano ai comandi di sistema.
+        guard press.modifiers.subtracting([.shift, .capsLock]).isEmpty else { return .ignored }
+        let advance = press.modifiers.contains(.shift)
+        switch press.characters.lowercased() {
+        case "p": model.setRating(.liked, advance: advance)
+        case "x": model.setRating(.rejected, advance: advance)
+        case "u" where !advance: model.setRating(.none)
+        default: return .ignored
+        }
+        return .handled
     }
 }
 
@@ -72,6 +126,14 @@ struct FilmstripCell: View {
     let action: () -> Void
 
     static let thumbnailHeight: CGFloat = 64
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// Opacità della miniatura: le foto "Non mi piace" sono attenuate, meno con Aumenta
+    /// contrasto. L'attenuazione non è mai l'unico segnale: c'è anche il badge (#16).
+    static func thumbnailOpacity(rating: PhotoRating, increasedContrast: Bool) -> Double {
+        guard rating == .rejected else { return 1 }
+        return increasedContrast ? 0.6 : 0.4
+    }
 
     /// Larghezza dal formato della foto, non dalla miniatura: la cella non cambia quando
     /// la miniatura arriva o si aggiorna, e la pellicola non si ridispone (#11).
@@ -85,6 +147,7 @@ struct FilmstripCell: View {
             thumbnail
                 .frame(width: Self.thumbnailWidth(aspect: cell.aspect), height: Self.thumbnailHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
+                .opacity(Self.thumbnailOpacity(rating: cell.rating, increasedContrast: contrast == .increased))
                 .padding(3)
                 .overlay {
                     RoundedRectangle(cornerRadius: 6)
@@ -92,6 +155,7 @@ struct FilmstripCell: View {
                                       lineWidth: selected ? 3 : 1)
                 }
                 .overlay(alignment: .topTrailing) { badge.padding(6) }
+                .overlay(alignment: .bottomLeading) { ratingBadge.padding(6) }
                 .padding(3)
                 .overlay {
                     if selected && focused {
@@ -104,7 +168,7 @@ struct FilmstripCell: View {
         .buttonStyle(.plain)
         .help(cell.url.lastPathComponent)
         .accessibilityLabel(cell.url.lastPathComponent)
-        .accessibilityValue(statusDescription)
+        .accessibilityValue(Self.accessibilityValue(rating: cell.rating, status: status))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("filmstrip-\(cell.url.lastPathComponent)")
     }
@@ -139,7 +203,38 @@ struct FilmstripCell: View {
         }
     }
 
-    private var statusDescription: String {
+    @ViewBuilder private var ratingBadge: some View {
+        switch cell.rating {
+        case .liked:
+            Image(systemName: "hand.thumbsup.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .blue)
+                .font(.system(size: 13))
+                .shadow(color: .black.opacity(0.4), radius: 1)
+                .help(L10n.text("Mi piace"))
+        case .rejected:
+            Image(systemName: "hand.thumbsdown.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .red)
+                .font(.system(size: 13))
+                .shadow(color: .black.opacity(0.4), radius: 1)
+                .help(L10n.text("Non mi piace"))
+        case .none:
+            EmptyView()
+        }
+    }
+
+    /// Valore letto da VoiceOver: valutazione, se c'è, e stato di esportazione.
+    static func accessibilityValue(rating: PhotoRating, status: PhotoStatus) -> String {
+        let rated: String? = switch rating {
+        case .liked: L10n.text("Mi piace")
+        case .rejected: L10n.text("Non mi piace")
+        case .none: nil
+        }
+        return [rated, statusDescription(status)].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private static func statusDescription(_ status: PhotoStatus) -> String {
         switch status {
         case .edited: return L10n.text("Modificata, non esportata")
         case .exported: return L10n.text("Esportata")

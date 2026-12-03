@@ -65,14 +65,15 @@ Creator o operatore apre più foto (selezione multipla, cartella o trascinamento
 | Import | Multiselezione, cartella, drag & drop, scelta Aggiungi/Sostituisci |
 | Pellicola | Badge, Rimuovi, ⌘←/⌘→, Mostra/Nascondi |
 | Miniature | Risultato modificato |
-| Esporta tutto | Tutte le foto, formato corrente; conflitti: una domanda Sostituisci/Mantieni entrambi |
+| Esporta tutto | Tutte le foto tranne le “Non mi piace” (#16), formato corrente; conflitti: una domanda Sostituisci/Mantieni entrambi |
+| Valutazione (#16) | Mi piace / Non mi piace solo in memoria, fuori da cronologia ed export; tasti P / X / U di Lightroom Classic; filtro Tutte / Mi piace / Nascondi rifiutate; miniatura rifiutata attenuata con badge (ADR-018) |
 | Limiti | Nessun limite, duplicati saltati |
 | Lingua della documentazione | Italiano |
 
 ## Fuori perimetro
 - Persistenza del set tra avvii.
 - Copia/incolla o sincronizzazione delle impostazioni tra foto.
-- Multiselezione nella pellicola, riordino, valutazioni/etichette.
+- Multiselezione nella pellicola, riordino, etichette colorate e stelle. La valutazione Mi piace / Non mi piace è stata aggiunta poi con #16 (F-15, ADR-018).
 - Sottocartelle nell'import di cartelle.
 
 ## Analisi tecnica e impatti

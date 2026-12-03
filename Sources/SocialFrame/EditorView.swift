@@ -156,6 +156,19 @@ struct EditorView: View {
             .help(L10n.text("Mostra l’originale intero, senza modifiche (⇧⌘O)"))
             .accessibilityIdentifier("show-original")
             .disabled(state.editingDisabled)
+            // Valutazione (#16): interruttori di sistema, VoiceOver annuncia nome e stato.
+            Toggle(isOn: ratingBinding(.liked)) {
+                Label(L10n.text("Mi piace"), systemImage: "hand.thumbsup")
+            }
+            .help(L10n.text("Mi piace (P)"))
+            .accessibilityIdentifier("rate-liked")
+            .disabled(!state.canRate)
+            Toggle(isOn: ratingBinding(.rejected)) {
+                Label(L10n.text("Non mi piace"), systemImage: "hand.thumbsdown")
+            }
+            .help(L10n.text("Non mi piace (X)"))
+            .accessibilityIdentifier("rate-rejected")
+            .disabled(!state.canRate)
             Button(L10n.text("Ruota 90°"), systemImage: "rotate.left", action: model.rotate)
                 .help(L10n.text("Ruota 90° (⌘L)"))
                 .accessibilityIdentifier("rotate-image")
@@ -174,6 +187,13 @@ struct EditorView: View {
                 .accessibilityIdentifier("export-image")
                 .disabled(!state.hasDocument || state.isExporting || state.isLoading)
         }
+    }
+}
+
+extension EditorView {
+    /// Acceso se la foto attiva ha questa valutazione; spegnerlo la toglie.
+    fileprivate func ratingBinding(_ rating: PhotoRating) -> Binding<Bool> {
+        Binding(get: { state.rating == rating }, set: { model.setRating($0 ? rating : .none) })
     }
 }
 
@@ -547,6 +567,7 @@ struct EditorCanvas: View {
             .focusEffectDisabled()
             .focused($canvasFocused)
             .onMoveCommand(perform: moveCanvas)
+            .onKeyPress(characters: RatingKeys.characters) { RatingKeys.handle($0, model: model) }
             .onKeyPress(.space) {
                 guard tools.cloneMode else { return .ignored }
                 hoverPoint = nil

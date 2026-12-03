@@ -1,5 +1,24 @@
 # Decisioni architetturali (ADR)
 
+## ADR-018 — Valutazione delle foto fuori dalla modifica
+
+**Stato:** accettato il 3 dicembre 2026 (#16). Precisa ADR-014 (set, Esporta tutto, protezione delle modifiche) e ADR-013 (toolbar e menu).
+
+**Contesto:** scegliendo tra più scatti serviva dire quali piacciono e quali no, come Scelta/Rifiutata di Lightroom Classic. Le decisioni dell'utente sono nei commenti della issue #16.
+
+**Decisione:**
+- `PhotoRating` (nessuna, Mi piace, Non mi piace) vive solo in `PhotoItem.rating`, anche per la foto attiva: non viene copiata nelle proprietà dell'editor, quindi `stashActive`/`activate` non possono sovrascriverla. Resta **fuori** da `EditorSnapshot`, cronologia annulla/ripristina, `revision`/anteprima e `PhotoStatus`. Valutare non è una modifica dell'immagine: ⌘Z non la annulla e valutare non svuota Ripristina (la valutazione si cambia o si toglie con lo stesso comando).
+- **Persistenza:** solo in memoria, come il set (ADR-005, ADR-014). Nessun tag del Finder né attributo esteso: gli originali non si toccano. Valutare da solo non fa scattare l'avviso di uscita.
+- **Export:** il file esportato non contiene la valutazione. Esporta tutto salta le foto "Non mi piace" (`ExportPlan.included`, pura e testata) e lo dice nel pannello e nel riepilogo; i loro nomi non contano come conflitti; con tutte le foto rifiutate il comando è disabilitato. Esporta… (⇧⌘E) esporta comunque la foto attiva anche se rifiutata: è una scelta esplicita.
+- **Protezione:** le modifiche di una foto "Non mi piace" non sono protette dalle conferme di sostituzione del set, rimozione e uscita (`EditorModel.isProtected`); il badge "modificata" resta. Senza questa regola "Esporta e apri…" (che usa Esporta tutto) ripresenterebbe la conferma dopo aver saltato le rifiutate, e con tutte le foto rifiutate non farebbe nulla. Decisione dell'utente: rifiutare vale come "non mi serve".
+- **Filtro della pellicola** (Tutte / Mi piace / Nascondi rifiutate): stato di presentazione in `EditorModel.filmstripFilter`, non conservato. Non cambia set ed export. Se nasconde la foto attiva si passa alla successiva visibile, altrimenti alla precedente; se nessuna è visibile l'editor resta sulla foto attiva e la pellicola mostra "Nessuna foto con questo filtro" con Mostra tutte. ⌘←/⌘→, frecce della pellicola e la foto scelta dopo una rimozione seguono le foto visibili.
+- **Comandi:** due interruttori di sistema nel gruppo esistente della toolbar (restano tre gruppi), voci del menu Immagine, menu contestuale della cella (valuta anche una foto non attiva senza aprirla) e Vista › Pellicola per il filtro. Tasti di Lightroom Classic, perché Photoshop non ha comandi di scelta/rifiuto: **P**, **X**, **U**; **⇧P**/**⇧X** valutano e passano alla successiva (un solo passo anche quando il filtro nasconde la foto). ⌥⌫ di Camera Raw/Bridge è escluso: ⌫ rimuove la foto dal set.
+- **Tasti senza modificatori:** gestiti con `onKeyPress` su canvas e pellicola, che ignorano ⌘, ⌥ e ⌃ (⌘X resta Taglia). Le voci del menu Immagine registrano gli stessi tasti per mostrarli: in AppKit un tasto senza ⌘ va prima alla vista con il focus e solo se nessuno lo usa arriva al menu. Prova eseguita con `NSMenu` e `NSTextField` (il campo riceve "p", la voce non scatta; senza campo con il focus scatta) e da confermare nell'app reale (`docs/verifica.md`). Spazio (clone) e frecce non sono coinvolti.
+- Durante l'apertura di un'altra foto la foto attiva non si valuta (`canRate`): il tasto andrebbe alla foto che si sta lasciando.
+- **Aspetto:** la miniatura rifiutata è attenuata (opacità 0,4; 0,6 con Aumenta contrasto) e ha un badge in basso a sinistra; Mi piace ha un proprio badge. I badge convivono con "modificata, non esportata" ed "esportata" in alto a destra. VoiceOver legge valutazione e stato nel valore della cella: l'attenuazione non è mai l'unico segnale.
+
+**Conseguenze:** `FilmstripValues.Cell.==` confronta anche la valutazione e `ShellValues`/`EditorMenuState` leggono valutazione e `canRate` (ADR-016). Con un tasto premuto mentre il focus è su un controllo che non usa P/X/U (slider, selettore) la voce di menu valuta comunque la foto attiva; nei campi di testo no.
+
 ## ADR-017 — Mostra originale come stato di presentazione
 
 **Stato:** accettato il 2 dicembre 2026 (#15). Precisa ADR-013 (toolbar e menu) e ADR-015 (proxy).

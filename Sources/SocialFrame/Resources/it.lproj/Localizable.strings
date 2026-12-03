@@ -199,3 +199,16 @@
 "Originale" = "Originale";
 "Originale · %@" = "Originale · %@";
 "%d × %d px, senza modifiche" = "%d × %d px, senza modifiche";
+"Tutte" = "Tutte";
+"Mi piace" = "Mi piace";
+"Non mi piace" = "Non mi piace";
+"Nascondi rifiutate" = "Nascondi rifiutate";
+"%d foto “Non mi piace” saltate." = "%d foto “Non mi piace” saltate.";
+"Mi piace (P)" = "Mi piace (P)";
+"Non mi piace (X)" = "Non mi piace (X)";
+"Togli valutazione" = "Togli valutazione";
+"Nessuna foto con questo filtro." = "Nessuna foto con questo filtro.";
+"Mostra tutte" = "Mostra tutte";
+"Mostra" = "Mostra";
+"Mi piace e vai alla successiva" = "Mi piace e vai alla successiva";
+"Non mi piace e vai alla successiva" = "Non mi piace e vai alla successiva";

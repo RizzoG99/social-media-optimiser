@@ -199,3 +199,16 @@
 "Originale" = "Original";
 "Originale · %@" = "Original · %@";
 "%d × %d px, senza modifiche" = "%d × %d px, no edits";
+"Tutte" = "All";
+"Mi piace" = "Like";
+"Non mi piace" = "Dislike";
+"Nascondi rifiutate" = "Hide Disliked";
+"%d foto “Non mi piace” saltate." = "%d disliked photos skipped.";
+"Mi piace (P)" = "Like (P)";
+"Non mi piace (X)" = "Dislike (X)";
+"Togli valutazione" = "Clear Rating";
+"Nessuna foto con questo filtro." = "No photos match this filter.";
+"Mostra tutte" = "Show All";
+"Mostra" = "Show";
+"Mi piace e vai alla successiva" = "Like and Go to Next";
+"Non mi piace e vai alla successiva" = "Dislike and Go to Next";
