@@ -62,7 +62,8 @@ enum FilmstripFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: return L10n.text("Tutte")
-        case .liked: return L10n.text("Mi piace")
+        // Chiave propria: in inglese il filtro è "Liked", il comando "Like".
+        case .liked: return L10n.text("Mi piace (filtro)")
         case .hideRejected: return L10n.text("Nascondi rifiutate")
         }
     }
