@@ -108,3 +108,21 @@ Stato del branch di #19 sopra `main` a `54e0b19` (con #10–#17), versione scelt
 - Con Xcode 27.2 `swift build --arch x86_64` stampa un avviso nuovo: l'architettura x86_64 è deprecata. La build universale riesce comunque.
 - Percorso firmato: con modifiche non committate lo script si ferma subito con un errore; con una versione non `X.Y.Z` rifiuta l'argomento. Sul Mac di rilascio ora c'è l'identità **Developer ID Application**; il profilo `socialframe-notary` non era ancora presente.
 - **Firma Developer ID, notarizzazione, ticket e `spctl` non ancora eseguiti** in questa verifica; nessun collaudo dell'app dai DMG.
+
+## Release 0.1.0 — 3 dicembre 2026
+
+Pubblicata come [v0.1.0](https://github.com/RizzoG99/social-media-optimiser/releases/tag/v0.1.0). Tag `v0.1.0` sul commit `c4c113818dc914c2834f11a5b7abc3e48b137257` (merge di #26 su `main`, build **67**), da cui sono stati costruiti gli asset. Costruita dal maintainer con `./scripts/release.sh 0.1.0` in un worktree detached e pulito su quel commit; toolchain **Xcode 27.2 (27B52)**, SDK macOS 27.2, sistema macOS 27.2.1. La CI fissa la 27.1: gli asset non sono stati costruiti con quella.
+
+| Asset | Byte | SHA-256 |
+| --- | --- | --- |
+| `SocialFrame-0.1.0-universal.dmg` | 3.091.089 | `034974c1549eb8859c8a2b16a9cee868f66490223929b2437359d0dce519722c` |
+| `SocialFrame-0.1.0-arm64.dmg` | 2.351.439 | `5af6dd9f02fd51105bc854d3ee5e9f19d5b3f18648dd52675930d7d05c01be32` |
+
+- Prima della build, sullo stesso commit: `swift test --enable-code-coverage` con **109 test superati**.
+- Notarizzazione: entrambi gli invii `Accepted` (universale `3e4aa37a-d331-4c8d-b30d-2be158e999b1`, arm64 `3fc81f88-b901-4b76-86b9-c4f7301cd133`); ticket graffato e `stapler validate` riuscito su entrambi i DMG.
+- `spctl` sui DMG e, da copie con l'attributo di quarantena, sulle app montate: accettati, `source=Notarized Developer ID`. App firmate `Developer ID Application: Gabriele Rizzo (9T6Z73ZMFU)`, hardened runtime, timestamp, nessun entitlement; `codesign --verify --deep --strict` riuscito. Come previsto, `stapler validate` sull'app dentro il DMG risponde che non ha un ticket proprio.
+- Universale `x86_64 arm64`, arm64 solo `arm64`; `minos 14.0`, `sdk 27.2`; versione 0.1.0, build 67; `Applications -> /Applications`; risorse `AppIcon.icns`, due bundle SwiftPM, `en.lproj`, `it.lproj`, nessun bundle di test.
+- Asset riscaricati dalla release con `gh release download`: SHA-256 identici a quelli della tabella, `spctl` accettato. La release contiene solo i due DMG; non è bozza né pre-release.
+- Smoke test dall'installer (computer use, non XCUITest), app copiata dal DMG con quarantena in una cartella di prova e avviata da macOS con App Translocation, nessun'altra istanza in esecuzione: dettagli in `docs/verifica.md`.
+- `.build/release` coincide con la cartella dei prodotti `swift build -c release`: i DMG stanno accanto a oggetti e moduli della build. Non cambia gli asset; da tenere presente cercandoli.
+- Non provati: Intel o Rosetta, macOS 14, primo avvio senza rete dell'app copiata in Applicazioni.
