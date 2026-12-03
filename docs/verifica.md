@@ -7,9 +7,11 @@ Modifiche: `SocialFrame` diventa libreria (prodotto `SocialFrameKit`); `@main` i
 Toolchain locale: **Xcode 27.2 (27B52)**, non la 27.1 fissata in CI; l'esito sul runner 27.1 è nei check della PR.
 
 - `swift test --enable-code-coverage`: **109 test superati** (81 SocialFrame, 28 SocialCore), 4 nuovi in `XcodeProjectTests`. Controprove: aggiungendo `Sources/SocialFrame/Resources/fr.lproj` falliscono il controllo delle lingue del progetto e quello di `CFBundleLocalizations`; con `PRODUCT_MODULE_NAME = SocialFrame` fallisce il controllo del nome del modulo. Ripristinati entrambi.
-- `./scripts/build-app.sh` invariato e riuscito: `sdk 27.2`, risorse `AppIcon.icns`, due bundle SwiftPM, `en.lproj`, `it.lproj`.
+- `./scripts/build-app.sh` invariato e riuscito, anche universale (`SOCIALFRAME_UNIVERSAL=1`, quello di `release.sh`: `x86_64 arm64`): `sdk 27.2`, risorse `AppIcon.icns`, due bundle SwiftPM, `en.lproj`, `it.lproj`.
 - `xcodebuild -scheme SocialFrame` Debug e Release (universale `x86_64 arm64`) riusciti: `minos 14.0`, `sdk 27.2` senza `vtool`; `Contents/Resources` con icona, `it.lproj`/`en.lproj`, `SocialFrame_SocialCore.bundle` e `SocialFrame_SocialFrame.bundle`, nessun bundle di test; firma ad hoc, identificatore `it.socialframe.editor`. `xcodebuild test` con lo schema esegue i test del package (provati `XcodeProjectTests` e `AutoLevelTests`).
 - App Release costruita da Xcode avviata (computer use in background, non XCUITest; una sola istanza, verificato con `pgrep`): con la lingua di sistema inglese interfaccia in inglese; con `-AppleLanguages (it)` sidebar, inspector, stato vuoto e menu (File, Modifica, Vista, Immagine, Finestra, Aiuto) in italiano; barra della finestra con lo stile di sistema di macOS 26+.
+- `SocialFrame.xcodeproj` aperto in Xcode 27.2: il progetto non viene riscritto (`git status` pulito); Xcode crea solo dati utente ignorati (`xcuserdata`). Lo schema del progetto e quello generato per l'eseguibile SwiftPM si chiamano entrambi SocialFrame: per Run va scelto quello del progetto (T-35).
+- Le modifiche non committate di `scripts/release.sh` nel checkout principale (lette, non toccate) usano solo l'output universale di `build-app.sh` e `lipo`: non dipendono dai nomi dei target cambiati qui.
 - Non provati: apertura in Xcode 27.1, anteprime SwiftUI nel canvas di Xcode, Instruments sul target Xcode, avvio dell'app Xcode su macOS 14 o Intel. Apri/modifica/annulla/esporta non ripetuti sull'app Xcode: il codice dell'app è lo stesso della build SwiftPM.
 
 ## Valutazione delle foto (#16) — 3 dicembre 2026
