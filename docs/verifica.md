@@ -1,5 +1,14 @@
 # Verifica della versione 0.1
 
+## Release 0.1.0: prova dei pacchetti (#19) — 3 dicembre 2026
+
+Toolchain locale **Xcode 27.2 (27B52)**, SDK 27.2; la CI fissa la 27.1. Stato: `main` a `54e0b19` (#10–#17) più le modifiche di release.
+
+- `swift test --enable-code-coverage`: **109 test superati** (81 SocialFrame, 28 SocialCore).
+- `./scripts/release.sh 0.1.0 --unsigned`: due DMG (universale `x86_64 arm64`, arm64 solo `arm64`), `minos 14.0`, `sdk 27.2`, versione 0.1.0, risorse identiche, nessun bundle di test, collegamento ad Applicazioni. Dimensioni e dettagli in [rilascio.md](rilascio.md#verifica-dopo-il-progetto-xcode-17--3-dicembre-2026).
+- `release.sh` ora rifiuta il percorso firmato con un albero non pulito, stampa commit e toolchain e propone il tag sul commit esplicito; le note si scrivono in un file (`--notes-file`).
+- Non ancora eseguiti: firma Developer ID, notarizzazione, `spctl`, collaudo dell'app dai DMG. Non provati: avvio su Intel o con Rosetta, macOS 14.
+
 ## Progetto Xcode (#17) — 3 dicembre 2026
 
 Modifiche: `SocialFrame` diventa libreria (prodotto `SocialFrameKit`); `@main` in `App/SocialFrameMain.swift` (target `SocialFrameApp`, prodotto eseguibile `SocialFrame`); `SocialFrame.xcodeproj` con un target app e schema condiviso; step CI di build del progetto (ADR-019). Nessun cambiamento di comportamento dell'app.
@@ -194,6 +203,12 @@ Non provati: trascinamento di file sul canvas, avvio di Autolivella durante una 
 - Lo slider dello zoom trascinato in background tornava al 100% circa mezzo secondo dopo: il ciclo di tracking di `ResetSlider` non riceve gli eventi `leftMouseDragged` sintetici e registra un clic singolo nel punto di pressione, applicato dopo l'intervallo di doppio clic. Per le misure lo zoom è stato impostato via accessibilità. Non provato con il mouse fisico: da ricontrollare.
 - Non misurati: trascinamento continuo degli slider dell'inspector (segnalazione in questa pagina, sezione "Riscontro utente"), set grandi (50–100 foto: `FilmstripValues` ricalcola tutte le celle a ogni modifica, solo pubblicazione condizionata), import iniziale.
 - Nessun test protegge la scelta decisiva (`@State` invece di `@StateObject` in `SocialFrameApp`): tornare a `@StateObject` non fa fallire la suite; la protezione è la misura e ADR-016.
+
+## Pacchetti universale e Apple Silicon — 22 novembre 2026
+
+`swift test --enable-code-coverage`: **70 test passati**. `./scripts/release.sh 0.2.0 --unsigned` compila con `build-app.sh` e genera due DMG, montati in sola lettura per verificare architetture, versione/build, firma ad hoc, risorse e collegamento ad Applicazioni. Il pacchetto universale contiene arm64 + x86_64; quello dedicato contiene soltanto arm64. Dettagli e dimensioni in [rilascio.md](rilascio.md#verifica-delle-due-varianti--22-novembre-2026).
+
+Nessun nuovo collaudo UI, Intel/Rosetta o macOS minimo. Firma Developer ID, notarizzazione e ticket non eseguiti: manca il certificato Developer ID Application. Prima della pubblicazione restano le verifiche sui pacchetti finali indicate nella procedura di rilascio.
 
 ## Set di foto e pellicola (ADR-014) — 18 novembre 2026
 
