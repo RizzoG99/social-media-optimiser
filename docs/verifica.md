@@ -1,5 +1,18 @@
 # Verifica della versione 0.1
 
+## Release 0.1.0 pubblicata (#19) — 3 dicembre 2026
+
+DMG firmati Developer ID e notarizzati, costruiti dal commit `c4c1138` (tag `v0.1.0`) con Xcode 27.2 su macOS 27.2.1; checksum, notarizzazione e controlli di Gatekeeper in [rilascio.md](rilascio.md#release-010--3-dicembre-2026).
+
+### Smoke test dall'installer
+
+Computer use in background, non XCUITest. Campione: JPEG 3000×3000 generato da uno sfondo di sistema, in una cartella di prova fuori dal repository. Lingua di sistema inglese, quindi interfaccia in inglese.
+
+- **Universale:** app copiata dal DMG con quarantena e aperta con `open`. macOS l'ha avviata con App Translocation, nessun'altra istanza in esecuzione. File › Open Images… (pannello guidato con Vai alla cartella a schermo intero, perché ⇧⌘G non arriva in background) apre il campione in Portrait Post 1080×1350. Image › Rotate 90° e due volte Increase Zoom (100 → 102%): canvas e miniatura aggiornati. Tre Edit › Undo tornano allo stato iniziale (100%, nessuna rotazione, Reset Zoom disattivato); tre Redo riapplicano rotazione e zoom 102%. File › Export… scrive `campione-instagram-portrait.jpg`, JPEG 1080×1350 sRGB, uguale al canvas ruotato. Originale invariato (data di modifica precedente all'export).
+- **arm64:** app copiata dal DMG con quarantena; macOS ha mostrato l'avviso standard per le app scaricate da Internet, confermato dall'utente con Apri; finestra principale aperta, poi chiusa. Il flusso apri/modifica/esporta non è stato ripetuto: su Apple Silicon le due varianti eseguono lo stesso codice arm64.
+- Durante la prova `open -b it.socialframe.editor` ha avviato una vecchia build di sviluppo di un altro worktree invece dell'istanza in esecuzione; chiusa subito, senza lavoro dell'utente. Per aprire un file nell'app di prova usare il pannello, non l'identificatore.
+- Non provati: Intel o Rosetta, macOS 14, primo avvio senza rete dell'app copiata in Applicazioni, installazione in `/Applications` (non sovrascritta).
+
 ## Release 0.1.0: prova dei pacchetti (#19) — 3 dicembre 2026
 
 Toolchain locale **Xcode 27.2 (27B52)**, SDK 27.2; la CI fissa la 27.1. Stato: `main` a `54e0b19` (#10–#17) più le modifiche di release.
@@ -418,7 +431,7 @@ Durante il collaudo sono stati sostituiti i dialoghi sincroni con dialoghi asinc
 - Gesto a pizzico e trascinamento fisico su trackpad, trascinamento da Finder, navigazione da tastiera, VoiceOver completo, dark mode e diverse dimensioni display.
 - HEIC, TIFF e specifici RAW su ciascuna versione macOS supportata; il supporto dipende da ImageIO.
 - Caricamento reale su tutti i social e verifica dei limiti in byte: l’app controlla dimensioni/formato, non impone ancora un limite di peso specifico per destinazione. JPEG a qualità inferiore può essere necessario. PNG e JPEG non possono garantire assenza di ricompressione.
-- Firma Developer ID, hardened runtime e notarizzazione per distribuzione ad altri Mac. Il bundle locale è firmato ad hoc.
+- Firma Developer ID, hardened runtime e notarizzazione: fatte per la release 0.1.0 (sezione in cima); il bundle locale di sviluppo resta firmato ad hoc. Restano da provare Intel/Rosetta e macOS 14.
 - UI end-to-end automatizzata con XCUITest: questa versione automatizza motore e scenari del model, con collaudo UI manuale separato.
 
 ## Aggiornamento animazioni
