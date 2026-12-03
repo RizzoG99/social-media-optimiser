@@ -16,6 +16,11 @@ final class EditorModel: ObservableObject {
     @Published var edit = EditState() { didSet { requestPreview() } }
     @Published var preview: NSImage?
     @Published private(set) var cropPreview: NSImage?
+    /// Originale intero per Mostra originale (#15), della foto attiva. Solo presentazione:
+    /// non entra in modifica, cronologia, snapshot o export.
+    @Published private(set) var originalPreview: NSImage?
+    /// Generazione del documento per cui `originalPreview` è pronto o in preparazione.
+    private var originalGeneration: Int?
     @Published private(set) var cropSelection = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var cropBase: EditState?
     private var cropRevision = 0
@@ -309,6 +314,7 @@ final class EditorModel: ObservableObject {
         revision += 1
         self.document = document
         documentGeneration += 1
+        originalPreview = nil; originalGeneration = nil
         sourceURL = item.url
         selectedItemID = item.id
         undoStack = item.undoStack
@@ -334,6 +340,7 @@ final class EditorModel: ObservableObject {
         cancelCrop()
         document = nil
         documentGeneration += 1
+        originalPreview = nil; originalGeneration = nil
         sourceURL = nil
         selectedItemID = nil
         undoStack = []; redoStack = []
@@ -450,6 +457,28 @@ final class EditorModel: ObservableObject {
         }
     }
     func cancelCrop() { cropRevision += 1; cropBase = nil; cropPreview = nil }
+
+    /// Prepara l'originale intero della foto attiva fuori dal MainActor, una volta per
+    /// documento. Usa il proxy quando basta (ADR-015); un risultato arrivato dopo un cambio di
+    /// foto viene scartato.
+    func prepareOriginalPreview() {
+        guard let document, originalGeneration != documentGeneration else { return }
+        let generation = documentGeneration, renderer = renderer
+        originalGeneration = generation
+        Task {
+            do {
+                let image = try await Task.detached(priority: .userInitiated) {
+                    try renderer.renderOriginal(document: document, maxPixelSize: 1400, allowProxy: true)
+                }.value
+                guard generation == documentGeneration, self.document === document else { return }
+                originalPreview = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            } catch {
+                guard generation == documentGeneration else { return }
+                originalGeneration = nil
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
     func applyCrop(_ rect: CGRect) {
         guard let document, let base = cropBase, let result = try? renderer.cropped(document: document, preset: preset, edit: base, rect: rect) else { return }
         if abs(result.zoom - edit.zoom) < 1e-9, abs(result.panX - edit.panX) < 1e-9, abs(result.panY - edit.panY) < 1e-9 { cancelCrop(); return }

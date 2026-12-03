@@ -48,7 +48,11 @@ struct EditorCommands: Commands {
 
     private var state: EditorMenuState.Values { menu.values }
     private var editingDisabled: Bool { !state.hasDocument || state.isLoading }
-    private var viewZoomDisabled: Bool { editingDisabled || viewState.tool == .crop }
+    /// Mostra originale sospende le modifiche: restano attivi strumenti, foto e formato, che
+    /// lo chiudono.
+    private var changesDisabled: Bool { editingDisabled || viewState.showsOriginal }
+    /// L'originale è sempre adattato alla finestra.
+    private var viewZoomDisabled: Bool { changesDisabled || viewState.tool == .crop }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -57,9 +61,9 @@ struct EditorCommands: Commands {
         }
         CommandGroup(replacing: .undoRedo) {
             Button(action: model.undo) { Label("Annulla modifica", systemImage: "arrow.uturn.backward") }
-                .keyboardShortcut("z").disabled(!state.canUndo)
+                .keyboardShortcut("z").disabled(!state.canUndo || viewState.showsOriginal)
             Button(action: model.redo) { Label("Ripristina", systemImage: "arrow.uturn.forward") }
-                .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!state.canRedo)
+                .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!state.canRedo || viewState.showsOriginal)
         }
         CommandGroup(replacing: .importExport) {
             Button(action: model.export) { Label("Esporta…", systemImage: "square.and.arrow.up") }
@@ -82,6 +86,11 @@ struct EditorCommands: Commands {
             }
         }
         CommandGroup(before: .toolbar) {
+            // ⇧⌘O: libera, e non scatta mentre si scrive nei campi dell'inspector (#15).
+            Toggle(L10n.text("Mostra originale"), isOn: $viewState.showsOriginal)
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(editingDisabled)
+            Divider()
             Button("Adatta alla finestra", action: viewState.fit)
                 .keyboardShortcut("9").disabled(viewZoomDisabled)
             Button("Dimensioni reali", action: viewState.actualSize)
@@ -105,11 +114,11 @@ struct EditorCommands: Commands {
             }
             Divider()
             Button(action: model.rotate) { Label("Ruota 90°", systemImage: "rotate.left") }
-                .keyboardShortcut("l").disabled(editingDisabled)
+                .keyboardShortcut("l").disabled(changesDisabled)
             Button(action: model.autoLevel) { Label("Autolivella", systemImage: "level") }
-                .disabled(editingDisabled || state.isAutoLeveling)
+                .disabled(changesDisabled || state.isAutoLeveling)
             Divider()
-            Button("Azzera modifiche", action: model.reset).disabled(editingDisabled)
+            Button("Azzera modifiche", action: model.reset).disabled(changesDisabled)
             Divider()
             // ⌘← / ⌘→: le frecce semplici spostano l'inquadratura nel canvas.
             Button("Foto precedente", action: model.selectPrevious)

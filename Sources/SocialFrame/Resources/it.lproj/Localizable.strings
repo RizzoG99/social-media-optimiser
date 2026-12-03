@@ -192,3 +192,10 @@
 "Griglia del ritaglio" = "Griglia del ritaglio";
 "Selezione ritaglio" = "Selezione ritaglio";
 "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%." = "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%.";
+
+/* Mostra originale (#15) */
+"Mostra originale" = "Mostra originale";
+"Mostra l’originale intero, senza modifiche (⇧⌘O)" = "Mostra l’originale intero, senza modifiche (⇧⌘O)";
+"Originale" = "Originale";
+"Originale · %@" = "Originale · %@";
+"%d × %d px, senza modifiche" = "%d × %d px, senza modifiche";

@@ -1,5 +1,19 @@
 # Decisioni architetturali (ADR)
 
+## ADR-017 — Mostra originale come stato di presentazione
+
+**Stato:** accettato il 2 dicembre 2026 (#15). Precisa ADR-013 (toolbar e menu) e ADR-015 (proxy).
+
+**Contesto:** il canvas mostra sempre il risultato nel rapporto del preset; per confrontarlo con lo scatto bisognava aprire la foto in un'altra app.
+
+**Decisione:**
+- `EditorViewState.showsOriginal` è stato di presentazione come strumento e scala della vista: non entra in `EditState`, cronologia, snapshot o export. Cambiare strumento lo chiude nel `didSet` di `tool` (stessa via per toolbar e menu); il canvas lo chiude cambiando foto (`sourceURL`, `documentGeneration`, inizio del caricamento) e formato.
+- `ImageRenderer.renderOriginal` disegna l'originale intero già orientato, senza alcuna modifica, entro 1400 px senza ingrandire, su bianco in sRGB come l'anteprima, e usa il proxy quando basta. `EditorModel.prepareOriginalPreview` lo prepara fuori dal MainActor una volta per documento e scarta i risultati arrivati dopo un cambio di foto. Finché non è pronto il canvas mostra solo un indicatore, mai il risultato modificato sotto l'etichetta "Originale".
+- Comandi: interruttore di sistema nel gruppo esistente della toolbar (restano tre gruppi) e voce Vista › Mostra originale con **⇧⌘O**. Una scorciatoia senza modificatori (`\` di Lightroom) scatterebbe anche scrivendo nei campi dell'inspector; tenere premuto ⌥ si confonde con ⌥-clic del clone. Nessuna modalità "tieni premuto": il comando è un interruttore.
+- Mentre l'originale è visibile canvas senza gesti, comandi di modifica e scala della vista disattivati, sezioni di modifica dell'inspector disattivate (riceve `locked` come valore dalla radice, come `tool`). Restano attivi strumento, foto, formato ed esportazione, che non cambiano la modifica o chiudono l'originale.
+
+**Conseguenze:** un'immagine in più in memoria per la foto attiva (al massimo 1400 px), rilasciata al cambio foto. Attivandolo durante Ritaglia la selezione resta e torna visibile chiudendo l'originale.
+
 ## ADR-016 — Osservazione del model separata per vista
 
 **Stato:** accettato il 29 novembre 2026 (#11). Precisa ADR-013 (la shell resta quella) e ADR-014 (miniatura della foto attiva).
@@ -59,8 +73,8 @@ Le miniature del set (ADR-014) aprono il file senza sviluppare il RAW né prepar
 **Decisione:**
 
 - Finestra: `navigationTitle` con il nome del file (“Nessuna foto” senza documento) e `navigationSubtitle` con formato e pixel (la piattaforma resta in sidebar e inspector: con la piattaforma il sottotitolo veniva troncato accanto al selettore anche a 1280 pt). Dimensione iniziale della finestra 1280×820, minima 1020×680. Eliminata l'intestazione nel canvas.
-- Toolbar: `Picker` `.segmented` in `.principal` per lo strumento; a destra un `ToolbarItemGroup` con Ruota 90° e il pulsante dell'inspector, `ToolbarSpacer(.fixed)` (macOS 26+) ed Esporta con `editorPrimaryAction()` (`.glassProminent`, su macOS 14/15 `.borderedProminent`) da solo sul bordo trailing. A schermo il pulsante prominente forma sempre una capsula propria: con l'inspector dopo Esporta i gruppi diventavano quattro. Undo/Redo e Apri restano nei menu con le scorciatoie standard, come in Foto e Anteprima.
-- Menu: `EditorCommands` riunisce File, Modifica, Vista (Adatta alla finestra ⌘9, Dimensioni reali ⌘0, Ingrandisci ⌘+, Riduci ⌘−, Sfondo, Griglia, `SidebarCommands`, comando proprio Mostra/Nascondi inspector ⌃⌘I al posto di `InspectorCommands`, che in italiano mostrava "Inspector Hide") e Immagine (strumenti ⌘1–⌘3, Ruota 90° ⌘L, Autolivella, Azzera modifiche). Le condizioni di disabilitazione coincidono con quelle dei controlli.
+- Toolbar: `Picker` `.segmented` in `.principal` per lo strumento; a destra un `ToolbarItemGroup` con l'interruttore Mostra originale (ADR-017), Ruota 90° e il pulsante dell'inspector, `ToolbarSpacer(.fixed)` (macOS 26+) ed Esporta con `editorPrimaryAction()` (`.glassProminent`, su macOS 14/15 `.borderedProminent`) da solo sul bordo trailing. A schermo il pulsante prominente forma sempre una capsula propria: con l'inspector dopo Esporta i gruppi diventavano quattro. Undo/Redo e Apri restano nei menu con le scorciatoie standard, come in Foto e Anteprima.
+- Menu: `EditorCommands` riunisce File, Modifica, Vista (Mostra originale ⇧⌘O, Adatta alla finestra ⌘9, Dimensioni reali ⌘0, Ingrandisci ⌘+, Riduci ⌘−, Sfondo, Griglia, `SidebarCommands`, comando proprio Mostra/Nascondi inspector ⌃⌘I al posto di `InspectorCommands`, che in italiano mostrava "Inspector Hide") e Immagine (strumenti ⌘1–⌘3, Ruota 90° ⌘L, Autolivella, Azzera modifiche). Le condizioni di disabilitazione coincidono con quelle dei controlli.
 - Sfondo del canvas (#12): oltre a Vista › Sfondo, un menu contestuale del canvas con Bianco/Grigio/Nero, perché nella finestra non c'era più alcun controllo visibile. Nessun chrome nuovo né gruppo in toolbar; `CanvasBackgroundPicker` è lo stesso selettore nei due menu.
 - Lo stato di presentazione condiviso tra finestra e menu (strumento, scala e offset della vista, visibilità dell'inspector) vive in `EditorViewState`, posseduto dall'app come `EditorModel`. Non entra in `EditState`, cronologia o export. Gli effetti del cambio di strumento restano negli `onChange` della vista, così menu e toolbar seguono lo stesso percorso.
 - Lo slider della vista è sostituito da passi fissi 10–400% nel menu Vista; il doppio clic sulla foto continua ad alternare Adatta e 100%.
@@ -70,7 +84,7 @@ Le miniature del set (ADR-014) aprono il file senza sviluppare il RAW né prepar
 - Build: `scripts/build-app.sh` registra nel binario la versione dell'SDK realmente usata (`vtool -set-build-version`), perché SwiftPM vi scrive il deployment target (`sdk 14.0`) e AppKit disattiverebbe il design di sistema di macOS 26+.
 - `GlassChrome.swift` contiene solo `editorPrimaryAction()` ed `EditorToolbarSeparator`; ogni API macOS 26+ è dentro `#available` (il deployment target resta macOS 14) e `#if compiler(>=6.2)`. La CI fissa Xcode 27.1 (`docs/ci.md`), quindi compila solo il primo ramo; la guardia sul compilatore resta perché il pacchetto continui a compilare con toolchain precedenti a Swift 6.2, non per la CI. Rimossi `GlassCapsule`, `GlassAction`, `EditorGlassGroup`, `editorSharedSurface`, `editorGlassUnion` e il titolo fisso.
 
-**Conseguenze:** hover, raggruppamento, overflow, Riduci trasparenza e Aumenta contrasto arrivano dal sistema senza codice dedicato; VoiceOver legge nomi distinti senza `accessibilityRepresentation`. Identificatori accessibili rimossi con i rispettivi controlli: `open-image`, `undo-image`, `redo-image`, `view-zoom`. Restano `editor-mode` (sul selettore), `rotate-image`, `export-image`, `toggle-inspector`, `clone-mode`, `auto-level`, `composition-grid`, `image-preview` e `preset-*`. La scala continua della vista non è più disponibile come slider.
+**Conseguenze:** hover, raggruppamento, overflow, Riduci trasparenza e Aumenta contrasto arrivano dal sistema senza codice dedicato; VoiceOver legge nomi distinti senza `accessibilityRepresentation`. Identificatori accessibili rimossi con i rispettivi controlli: `open-image`, `undo-image`, `redo-image`, `view-zoom`. Restano `editor-mode` (sul selettore), `show-original`, `original-preview` (ADR-017), `rotate-image`, `export-image`, `toggle-inspector`, `clone-mode`, `auto-level`, `composition-grid`, `image-preview` e `preset-*`. La scala continua della vista non è più disponibile come slider.
 
 ## ADR-012 — Chrome Liquid Glass e compatibilità (superato da ADR-013)
 

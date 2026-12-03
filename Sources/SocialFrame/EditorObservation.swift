@@ -144,6 +144,8 @@ struct StatusValues: Equatable {
     var busy: Bool
     var position: String?
     var hasDocument: Bool
+    /// Pixel dell'originale con l'orientamento applicato, per Mostra originale (#15).
+    var originalSize: String?
 
     @MainActor init(_ model: EditorModel) {
         status = model.status
@@ -154,6 +156,7 @@ struct StatusValues: Equatable {
             position = nil
         }
         hasDocument = model.document != nil
+        originalSize = model.document.map { "\($0.pixelWidth) × \($0.pixelHeight) px" }
     }
 }
 

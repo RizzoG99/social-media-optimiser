@@ -12,6 +12,7 @@
 - Doppio clic slider ripristina il default; undo geometrico torna direttamente al valore precedente, senza il primo clic intermedio.
 - Confrontare i quattro livelli di nitidezza a 100% su dettagli e superfici uniformi. Esportare JPEG/PNG con dimensioni e sRGB corretti.
 - Ripetere in italiano/inglese, con numeri locali, finestra minima, accessibilità e Riduci movimento.
+- Mostra originale (#15, ADR-017): con zoom, livella, quarto di giro, timbri e formato 4:5, toolbar o Vista › Mostra originale (⇧⌘O) mostrano la foto intera orientata nel suo rapporto con l’etichetta “Originale”; trascinamento, frecce, ⌘Z, ⌘L e zoom della vista non hanno effetto; disattivando torna il risultato identico e l’export non cambia. Si chiude cambiando strumento, formato o foto; VoiceOver legge nome e stato dell’interruttore e “Originale” sul canvas.
 - Shell (ADR-013): titolo = nome del file, sottotitolo con preset e pixel; ogni comando della toolbar raggiungibile anche dal menu con la stessa disabilitazione; Adatta/Dimensioni reali/Ingrandisci/Riduci dal menu Vista e disattivati durante il ritaglio; un solo Esporta prominente; inspector senza etichette doppie; alla larghezza minima con inspector aperto il sistema gestisce l’overflow della toolbar.
 
 Questa matrice comprende scenari automatici e manuali. Lo stato di esecuzione è riportato sotto e in `verifica.md`.
