@@ -61,13 +61,17 @@ final class EditorModel: ObservableObject {
     @Published private(set) var isAutoLeveling = false
     @Published private(set) var autoLevelMessage: String?
     private let estimateLevel: (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion?
+    /// Volume e identità di un file (F-16). Iniettato: i test simulano una scheda con una
+    /// cartella temporanea. Chiamato fuori dal MainActor.
+    private let readOrigin: @Sendable (URL) -> FileOrigin?
 
     init(estimateLevel: @escaping (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion? = { document, preset, edit in
         try await Task.detached(priority: .userInitiated) {
             try AutoLevelEstimator().estimate(document: document, preset: preset, edit: edit)
         }.value
-    }) {
+    }, readOrigin: @escaping @Sendable (URL) -> FileOrigin? = { FileOrigin.read($0) }) {
         self.estimateLevel = estimateLevel
+        self.readOrigin = readOrigin
     }
     private typealias Snapshot = EditorSnapshot
     struct PendingExportAll {
@@ -87,8 +91,12 @@ final class EditorModel: ObservableObject {
     private var selectTask: Task<Void, Never>?
     private var revision = 0
     private let renderer = ImageRenderer()
-    var canUndo: Bool { !isLoading && !undoStack.isEmpty }
-    var canRedo: Bool { !isLoading && !redoStack.isEmpty }
+    /// Una foto non disponibile (F-16) può essere selezionata senza documento: la sua modifica
+    /// resta intatta finché torna raggiungibile, e nessun comando la cambia. Senza set il
+    /// comportamento resta quello di prima (i comandi della UI sono già disattivati).
+    var canEdit: Bool { !isLoading && (document != nil || selectedItemID == nil) }
+    var canUndo: Bool { canEdit && !undoStack.isEmpty }
+    var canRedo: Bool { canEdit && !redoStack.isEmpty }
     var imageDescription: String {
         guard let document else { return L10n.text("Nessuna immagine") }
         return "\(document.pixelWidth) × \(document.pixelHeight) px"
@@ -153,7 +161,16 @@ final class EditorModel: ObservableObject {
         startImport(urls, mode: .replace)
     }
 
+    /// "Esporta e apri…" ha qualcosa da esportare: una foto protetta leggibile. Le foto non
+    /// disponibili restano protette ma non si esportano (F-16): senza altre il pulsante è spento.
+    var canExportBeforeReplacing: Bool {
+        guard !isExporting else { return false }
+        return items.isEmpty ? document != nil : items.contains { isProtected($0) && isExportable($0) }
+    }
+
     func exportAndOpenPendingImage() {
+        // Un clic arrivato quando non c'è più nulla da esportare lascia la conferma aperta.
+        guard canExportBeforeReplacing else { showReplacementConfirmation = true; return }
         showReplacementConfirmation = false
         let requested = pendingImportURLs
         let afterSuccess: () -> Void = { [weak self] in
@@ -185,7 +202,7 @@ final class EditorModel: ObservableObject {
         if mode == .replace { autoLevelMessage = nil }
         status = urls.count == 1 ? L10n.format("Apertura di %@…", urls[0].lastPathComponent) : L10n.text("Importazione…")
         let existing = mode == .append ? Set(items.map { ExportPlan.fileKey($0.url) }) : []
-        let renderer = renderer
+        let renderer = renderer, readOrigin = readOrigin
         importTask = Task {
             let files = await Task.detached(priority: .userInitiated) { PhotoImport.expand(urls) }.value
             guard !Task.isCancelled else { return }
@@ -201,12 +218,13 @@ final class EditorModel: ObservableObject {
                 // sviluppare il RAW né preparare il proxy (ADR-015).
                 let forEditing = !activated
                 do {
-                    let (document, thumbnail) = try await Task.detached(priority: .userInitiated) { () throws -> (ImageDocument, CGImage?) in
+                    let (document, thumbnail, origin) = try await Task.detached(priority: .userInitiated) { () throws -> (ImageDocument, CGImage?, FileOrigin?) in
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        let origin = readOrigin(url)
                         let document = try ImageDocument(url: url, preparesForEditing: forEditing)
                         let rendered = try? renderer.render(document: document, preset: preset, edit: EditState(), maxPixelSize: 320)
-                        return (document, rendered.flatMap { PhotoImport.thumbnail(from: $0) })
+                        return (document, rendered.flatMap { PhotoImport.thumbnail(from: $0) }, origin)
                     }.value
                     guard !Task.isCancelled else { return }
                     if mode == .replace && !activated {
@@ -215,6 +233,7 @@ final class EditorModel: ObservableObject {
                     }
                     var item = PhotoItem(url: url, preset: preset)
                     item.thumbnail = thumbnail.map { NSImage(thumbnail: $0) }
+                    item.origin = origin
                     items.append(item)
                     added += 1
                     if !activated {
@@ -324,30 +343,73 @@ final class EditorModel: ObservableObject {
     func select(_ id: PhotoItem.ID) {
         guard id != selectedItemID, let item = items.first(where: { $0.id == id }) else { return }
         editorSignposter.emitEvent("Selezione foto")
+        load(item)
+    }
+
+    /// Esito della lettura di un originale del set.
+    private enum LoadOutcome {
+        case loaded(ImageDocument, FileOrigin?)
+        case unavailable(PhotoAvailability)
+    }
+
+    /// Motivo per cui un originale che non si trova non è disponibile (F-16): volume non più
+    /// montato oppure file spostato o eliminato. Fuori dal MainActor.
+    nonisolated private static func missingReason(_ url: URL, origin: FileOrigin?) -> PhotoAvailability? {
+        let manager = FileManager.default
+        guard !manager.fileExists(atPath: url.path) else { return nil }
+        if let origin, !manager.fileExists(atPath: origin.volumeURL.path) { return .volumeEjected(name: origin.volumeName) }
+        return .missing
+    }
+
+    /// Apre nell'editor una foto del set. Una foto non disponibile si seleziona comunque, senza
+    /// documento: la sua modifica resta e il canvas spiega cosa manca (F-16).
+    private func load(_ item: PhotoItem) {
         selectTask?.cancel()
         isLoading = true
         status = L10n.format("Apertura di %@…", item.url.lastPathComponent)
-        let url = item.url
+        let id = item.id, url = item.url, origin = item.origin, readOrigin = readOrigin
+        // Una foto tornata raggiungibile si riapre solo se è lo stesso file; per le altre vale il
+        // contenuto attuale, come prima di F-16.
+        let checksIdentity = !item.availability.isAvailable
         selectTask = Task {
             do {
-                let document = try await Task.detached(priority: .userInitiated) {
+                let outcome = try await Task.detached(priority: .userInitiated) { () throws -> LoadOutcome in
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    return try ImageDocument(url: url)
+                    if let reason = Self.missingReason(url, origin: origin) { return .unavailable(reason) }
+                    let current = checksIdentity ? readOrigin(url) : nil
+                    if let origin, let current, !current.sameVolume(as: origin) || !current.sameFile(as: origin) {
+                        return .unavailable(.different)
+                    }
+                    do {
+                        return .loaded(try ImageDocument(url: url), current)
+                    } catch {
+                        if let reason = Self.missingReason(url, origin: origin) { return .unavailable(reason) }
+                        throw error
+                    }
                 }.value
                 guard !Task.isCancelled else { return }
                 selectTask = nil
                 isLoading = false
                 // La foto può essere stata rimossa mentre si apriva.
-                guard let current = items.first(where: { $0.id == id }) else { return }
-                activate(current, document: document)
+                guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+                switch outcome {
+                case .loaded(let document, let current):
+                    items[index].availability = .available
+                    if let current { items[index].origin = current }
+                    activate(items[index], document: document)
+                case .unavailable(let reason):
+                    items[index].availability = reason
+                    activate(items[index], document: nil)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 selectTask = nil
                 isLoading = false
                 errorMessage = error.localizedDescription
                 status = L10n.text("Impossibile aprire l’immagine.")
-                if document == nil || items.first(where: { $0.id == selectedItemID }) == nil { clearEditor() }
+                // Senza selezione l'editor si svuota; una foto non disponibile selezionata resta.
+                if selectedItemID == nil || items.first(where: { $0.id == selectedItemID }) == nil { clearEditor() }
             }
         }
     }
@@ -363,7 +425,7 @@ final class EditorModel: ObservableObject {
         items[index].exportedSnapshot = exportedSnapshot
     }
 
-    private func activate(_ item: PhotoItem, document: ImageDocument) {
+    private func activate(_ item: PhotoItem, document: ImageDocument?) {
         stashActive()
         cancelCrop()
         revision += 1
@@ -386,8 +448,124 @@ final class EditorModel: ObservableObject {
         lastFrame = nil
         isInteracting = false
         autoLevelMessage = nil
-        status = L10n.format("Originale caricato · %@", imageDescription)
+        if document == nil {
+            // Foto non disponibile (F-16): resta la miniatura con il messaggio sul canvas.
+            preview = item.thumbnail
+            status = item.availability.message(for: item.url) ?? L10n.text("Impossibile aprire l’immagine.")
+        } else {
+            status = L10n.format("Originale caricato · %@", imageDescription)
+        }
         requestPreview()
+    }
+
+    // MARK: - Foto non disponibili (F-16)
+
+    /// Messaggio del canvas per la foto selezionata senza documento perché non disponibile.
+    var unavailableMessage: String? {
+        guard document == nil, !isLoading, let index = selectedIndex else { return nil }
+        return items[index].availability.message(for: items[index].url)
+    }
+
+    /// Foto con modifiche non esportate che oggi non si possono esportare (F-16).
+    var unavailableProtectedCount: Int {
+        items.filter { !$0.availability.isAvailable && isProtected($0) }.count
+    }
+
+    /// Eventi per volume: un controllo al montaggio arrivato dopo un altro evento dello stesso
+    /// volume è obsoleto.
+    private var volumeEvents: [VolumeKey: Int] = [:]
+
+    private func bumpVolume(_ key: VolumeKey) { volumeEvents[key, default: 0] += 1 }
+
+    /// La foto sta sul volume indicato: per origine registrata, altrimenti per percorso.
+    private func item(_ item: PhotoItem, isOn key: VolumeKey) -> Bool {
+        if let origin = item.origin { return VolumeKey(origin.volumeURL) == key }
+        return item.url.standardizedFileURL.pathComponents.starts(with: key.components)
+    }
+
+    /// Smontaggio (scheda espulsa o tolta): le foto di quel volume diventano non disponibili.
+    /// La foto attiva con il documento in memoria resta modificabile ed esportabile.
+    func volumeDidUnmount(at volume: URL) {
+        let key = VolumeKey(volume)
+        bumpVolume(key)
+        var name: String?
+        for index in items.indices where self.item(items[index], isOn: key) {
+            let volumeName = items[index].origin?.volumeName ?? volume.lastPathComponent
+            items[index].availability = .volumeEjected(name: volumeName)
+            name = volumeName
+        }
+        guard let name, let index = selectedIndex, self.item(items[index], isOn: key) else { return }
+        status = document != nil
+            ? L10n.format("«%@» espulso: la foto aperta resta modificabile finché non cambi foto.", name)
+            : unavailableMessage ?? status
+    }
+
+    /// Montaggio: tornano disponibili le foto il cui file è di nuovo raggiungibile sullo stesso
+    /// volume (per UUID, anche con un altro percorso) ed è lo stesso file.
+    func volumeDidMount(at volume: URL) {
+        let key = VolumeKey(volume)
+        bumpVolume(key)
+        let event = volumeEvents[key]
+        let candidates = items.filter { !$0.availability.isAvailable && $0.origin != nil }
+            .map { (id: $0.id, origin: $0.origin!) }
+        guard !candidates.isEmpty else { return }
+        let readOrigin = readOrigin
+        Task {
+            let results = await Task.detached(priority: .utility) { () -> [(PhotoItem.ID, FileOrigin, PhotoAvailability, URL?, FileOrigin?)] in
+                guard let mounted = readOrigin(volume) else { return [] }
+                return candidates.compactMap { candidate in
+                    let origin = candidate.origin
+                    let sameVolume = mounted.sameVolume(as: origin)
+                    guard sameVolume || VolumeKey(origin.volumeURL) == key,
+                          let file = origin.fileURL(onVolume: volume) else { return nil }
+                    let exists = FileManager.default.fileExists(atPath: file.path)
+                    guard sameVolume else {
+                        // Altro volume con lo stesso nome: un file allo stesso percorso è un altro file.
+                        return exists ? (candidate.id, origin, .different, nil, nil) : nil
+                    }
+                    guard exists else { return (candidate.id, origin, .missing, nil, nil) }
+                    guard let current = readOrigin(file), current.sameFile(as: origin) else {
+                        return (candidate.id, origin, .different, nil, nil)
+                    }
+                    return (candidate.id, origin, .available, file, current)
+                }
+            }.value
+            guard volumeEvents[key] == event else { return }
+            var reopen = false
+            for (id, expected, availability, url, current) in results {
+                guard let index = items.firstIndex(where: { $0.id == id }), items[index].origin == expected,
+                      !items[index].availability.isAvailable else { continue }
+                items[index].availability = availability
+                if let url, let current {
+                    items[index].url = url
+                    items[index].origin = current
+                    if id == selectedItemID {
+                        sourceURL = url
+                        if document == nil && !isLoading { reopen = true }
+                    }
+                }
+            }
+            if reopen, let index = selectedIndex { load(items[index]) }
+        }
+    }
+
+    /// Rinomina del volume nel Finder: i percorsi delle foto seguono il nuovo nome.
+    func volumeDidRename(from old: URL, to new: URL) {
+        let key = VolumeKey(old)
+        bumpVolume(key); bumpVolume(VolumeKey(new))
+        for index in items.indices where item(items[index], isOn: key) {
+            if var origin = items[index].origin {
+                let moved = origin.fileURL(onVolume: new)
+                origin.volumeURL = new
+                origin.volumeName = new.lastPathComponent
+                items[index].origin = origin
+                if let moved { items[index].url = moved }
+            } else {
+                let tail = items[index].url.standardizedFileURL.pathComponents.dropFirst(key.components.count)
+                items[index].url = tail.reduce(new) { $0.appendingPathComponent($1) }
+            }
+            if items[index].id == selectedItemID { sourceURL = items[index].url }
+        }
     }
 
     private func clearEditor() {
@@ -455,17 +633,17 @@ final class EditorModel: ObservableObject {
         redoStack = []
     }
     func undo() {
-        guard !isLoading else { return }
+        guard canEdit else { return }
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(Snapshot(edit: edit, preset: preset)); preset = previous.preset; edit = previous.edit
     }
     func redo() {
-        guard !isLoading else { return }
+        guard canEdit else { return }
         guard let next = redoStack.popLast() else { return }
         undoStack.append(Snapshot(edit: edit, preset: preset)); preset = next.preset; edit = next.edit
     }
     func selectPreset(_ newPreset: Preset) {
-        guard !isLoading, preset != newPreset else { return }
+        guard canEdit, preset != newPreset else { return }
         checkpoint()
         clearCloneStrokes()
         preset = newPreset
@@ -544,12 +722,12 @@ final class EditorModel: ObservableObject {
     }
 
     func setSharpening(_ value: OutputSharpening) {
-        guard !isLoading, value != edit.outputSharpening else { return }
+        guard canEdit, value != edit.outputSharpening else { return }
         checkpoint(); edit.outputSharpening = value
     }
 
-    func reset() { guard !isLoading else { return }; checkpoint(); edit = EditState() }
-    func rotate() { guard !isLoading else { return }; checkpoint(); clearCloneStrokes(); edit.quarterTurns = (edit.quarterTurns + 1) % 4 }
+    func reset() { guard canEdit else { return }; checkpoint(); edit = EditState() }
+    func rotate() { guard canEdit else { return }; checkpoint(); clearCloneStrokes(); edit.quarterTurns = (edit.quarterTurns + 1) % 4 }
 
     @discardableResult
     func setZoom(_ value: Double, recordUndo: Bool = true) -> Bool {
@@ -569,7 +747,7 @@ final class EditorModel: ObservableObject {
 
     @discardableResult
     private func applyGeometry(_ adjusted: EditState, recordUndo: Bool = true) -> Bool {
-        guard !isLoading else { return false }
+        guard canEdit else { return false }
         var adjusted = adjusted
         // The pan helper returns cleared stamps even if it clamps to the same
         // position. Only an actual geometry change should invalidate them.
@@ -597,9 +775,9 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func clearCloneStrokes() { if !isLoading && !edit.cloneStrokes.isEmpty { edit.cloneStrokes = [] } }
+    func clearCloneStrokes() { if canEdit && !edit.cloneStrokes.isEmpty { edit.cloneStrokes = [] } }
     func addClone(source: CGPoint, target: CGPoint, radius: Double) {
-        guard !isLoading else { return }
+        guard canEdit else { return }
         checkpoint()
         edit.cloneStrokes.append(CloneStroke(sourceX: source.x, sourceY: source.y, targetX: target.x, targetY: target.y, radius: radius))
     }
@@ -787,9 +965,15 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    /// Disabilitato anche quando tutte le foto sono "Non mi piace" (#16).
+    /// La foto si può leggere per l'export: disponibile, oppure attiva con il documento in
+    /// memoria anche dopo l'espulsione (F-16).
+    private func isExportable(_ item: PhotoItem) -> Bool {
+        item.availability.isAvailable || (item.id == selectedItemID && document != nil)
+    }
+
+    /// Disabilitato anche quando tutte le foto sono "Non mi piace" (#16) o non disponibili (F-16).
     var canExportAll: Bool {
-        !isExporting && !isLoading && !isImporting && items.contains { $0.rating != .rejected }
+        !isExporting && !isLoading && !isImporting && items.contains { $0.rating != .rejected && isExportable($0) }
     }
 
     func exportAll() { chooseExportFolder() }
@@ -805,6 +989,7 @@ final class EditorModel: ObservableObject {
         let plan = ExportPlan.included(allExportRequests)
         panel.message = L10n.format("Esporta %d foto, ciascuna con il proprio formato social.", plan.requests.count)
         if plan.skipped > 0 { panel.message += " " + L10n.format("%d foto “Non mi piace” saltate.", plan.skipped) }
+        if plan.unavailable > 0 { panel.message += " " + L10n.format("%d foto non disponibili saltate.", plan.unavailable) }
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             if response == .OK, let url = panel.url { self?.exportAll(to: url, afterSuccess: afterSuccess) }
         }
@@ -818,7 +1003,8 @@ final class EditorModel: ObservableObject {
     private var allExportRequests: [ExportPlan.Request] {
         items.map { item in
             ExportPlan.Request(itemID: item.id, source: item.url,
-                               preset: item.id == selectedItemID ? preset : item.preset, rating: item.rating)
+                               preset: item.id == selectedItemID ? preset : item.preset, rating: item.rating,
+                               available: isExportable(item))
         }
     }
 
@@ -850,18 +1036,19 @@ final class EditorModel: ObservableObject {
             guard let item = items.first(where: { $0.id == entry.itemID }) else { return nil }
             return (entry: entry, item: item, document: item.id == selectedItemID ? document : nil)
         }
-        let skipped = ExportPlan.included(allExportRequests).skipped
+        let plan = ExportPlan.included(allExportRequests)
+        let skipped = plan.skipped
         let originals = items.map(\.url)
         let format: ExportFormat = png ? .png : .jpeg(quality: jpegQuality)
         let renderer = renderer
         isExporting = true
         Task {
             var failures: [String] = []
-            var exported = 0
+            var exported = 0, unavailable = plan.unavailable
             for (index, job) in jobs.enumerated() {
                 status = L10n.format("Esportazione %d di %d…", index + 1, jobs.count)
                 let source = job.item.url, edit = job.item.edit, preset = job.item.preset
-                let destination = job.entry.destination, loaded = job.document
+                let destination = job.entry.destination, loaded = job.document, origin = job.item.origin
                 do {
                     try await Task.detached(priority: .userInitiated) {
                         // Anche un hard link a un altro originale del set va protetto.
@@ -874,11 +1061,20 @@ final class EditorModel: ObservableObject {
                         }
                         let access = source.startAccessingSecurityScopedResource()
                         defer { if access { source.stopAccessingSecurityScopedResource() } }
+                        if loaded == nil, let reason = Self.missingReason(source, origin: origin) {
+                            throw UnavailableOriginal(availability: reason)
+                        }
                         let document = try loaded ?? ImageDocument(url: source)
                         try renderer.export(document: document, preset: preset, edit: edit, format: format, to: destination)
                     }.value
                     markExported(job.item.id, Snapshot(edit: edit, preset: preset))
                     exported += 1
+                } catch let error as UnavailableOriginal {
+                    // Volume espulso durante l'export: la foto resta protetta, non è un errore.
+                    if let index = items.firstIndex(where: { $0.id == job.item.id }) {
+                        items[index].availability = error.availability
+                    }
+                    unavailable += 1
                 } catch {
                     failures.append(source.lastPathComponent + ": " + error.localizedDescription)
                 }
@@ -886,6 +1082,7 @@ final class EditorModel: ObservableObject {
             isExporting = false
             status = L10n.format("Esportate %d foto su %d in %@", exported, jobs.count, folder.lastPathComponent)
             if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
+            if unavailable > 0 { status += " · " + L10n.format("%d foto non disponibili saltate.", unavailable) }
             if failures.isEmpty {
                 afterSuccess?()
             } else {
@@ -905,4 +1102,9 @@ final class EditorModel: ObservableObject {
         showExportConflicts = false
         pendingExportAll = nil
     }
+}
+
+/// Originale non raggiungibile durante Esporta tutto (F-16).
+private struct UnavailableOriginal: Error {
+    let availability: PhotoAvailability
 }

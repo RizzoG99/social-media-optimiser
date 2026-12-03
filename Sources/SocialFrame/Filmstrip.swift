@@ -156,6 +156,7 @@ struct FilmstripCell: View {
                 }
                 .overlay(alignment: .topTrailing) { badge.padding(6) }
                 .overlay(alignment: .bottomLeading) { ratingBadge.padding(6) }
+                .overlay(alignment: .bottomTrailing) { availabilityBadge.padding(6) }
                 .padding(3)
                 .overlay {
                     if selected && focused {
@@ -168,7 +169,7 @@ struct FilmstripCell: View {
         .buttonStyle(.plain)
         .help(cell.url.lastPathComponent)
         .accessibilityLabel(cell.url.lastPathComponent)
-        .accessibilityValue(Self.accessibilityValue(rating: cell.rating, status: status))
+        .accessibilityValue(Self.accessibilityValue(rating: cell.rating, status: status, availability: cell.availability))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("filmstrip-\(cell.url.lastPathComponent)")
     }
@@ -224,14 +225,29 @@ struct FilmstripCell: View {
         }
     }
 
-    /// Valore letto da VoiceOver: valutazione, se c'è, e stato di esportazione.
-    static func accessibilityValue(rating: PhotoRating, status: PhotoStatus) -> String {
+    /// Foto non disponibile (F-16): badge proprio, distinto dall'attenuazione di "Non mi piace".
+    @ViewBuilder private var availabilityBadge: some View {
+        if let description = cell.availability.shortDescription {
+            Image(systemName: "externaldrive.badge.xmark")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .gray)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(2)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+                .help(description)
+        }
+    }
+
+    /// Valore letto da VoiceOver: disponibilità, se manca l'originale, valutazione, se c'è, e
+    /// stato di esportazione. Il badge non è mai l'unico segnale.
+    static func accessibilityValue(rating: PhotoRating, status: PhotoStatus,
+                                   availability: PhotoAvailability = .available) -> String {
         let rated: String? = switch rating {
         case .liked: L10n.text("Mi piace")
         case .rejected: L10n.text("Non mi piace")
         case .none: nil
         }
-        return [rated, statusDescription(status)].compactMap { $0 }.joined(separator: ", ")
+        return [availability.shortDescription, rated, statusDescription(status)].compactMap { $0 }.joined(separator: ", ")
     }
 
     private static func statusDescription(_ status: PhotoStatus) -> String {

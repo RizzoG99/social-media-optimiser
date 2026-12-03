@@ -42,10 +42,21 @@ public final class ImageDocument {
     /// With `preparesForEditing` false the RAW is not developed and no proxy is built:
     /// enough for a single small render such as a thumbnail.
     public convenience init(url: URL, preparesForEditing: Bool = true) throws {
-        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-        guard let size, size <= 512_000_000 else { throw SocialCoreError.tooLarge }
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .volumeIsInternalKey, .volumeIsRemovableKey, .volumeIsEjectableKey])
+        guard let size = values.fileSize, size <= 512_000_000 else { throw SocialCoreError.tooLarge }
+        let options = Self.readingOptions(isInternal: values.volumeIsInternal, isRemovable: values.volumeIsRemovable,
+                                          isEjectable: values.volumeIsEjectable)
+        let data = try Data(contentsOf: url, options: options)
         try self.init(data: data, sourceURL: url, preparesForEditing: preparesForEditing)
+    }
+
+    /// Opzioni di lettura dell'originale (ADR-020). JPEG, PNG e HEIC si decodificano in modo
+    /// differito dai byte letti: se il file è mappato e il volume sparisce (scheda tolta,
+    /// espulsione forzata) il rendering successivo termina l'app con SIGBUS. Si mappa quindi solo
+    /// da un disco interno fisso; da schede (anche nel lettore integrato, che risulta interno ma
+    /// rimovibile), dischi esterni, rete o volumi sconosciuti i byte si leggono in memoria.
+    public static func readingOptions(isInternal: Bool?, isRemovable: Bool?, isEjectable: Bool?) -> Data.ReadingOptions {
+        isInternal == true && isRemovable == false && isEjectable == false ? .mappedIfSafe : []
     }
 
     public convenience init(data: Data, preparesForEditing: Bool = true) throws {

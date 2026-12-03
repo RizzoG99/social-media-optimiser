@@ -44,9 +44,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) weak var model: EditorModel?
     /// File ricevuti all'avvio, prima che la finestra colleghi il model.
     private var pendingURLs: [URL] = []
+    /// Scheda espulsa e reinserita (F-16): inoltra al model gli eventi dei volumi.
+    private var volumeMonitor: VolumeMonitor?
 
     func attach(_ model: EditorModel) {
         self.model = model
+        if volumeMonitor == nil { volumeMonitor = VolumeMonitor(model: model) }
         guard !pendingURLs.isEmpty else { return }
         model.open(pendingURLs)
         pendingURLs = []

@@ -213,3 +213,14 @@
 "Mi piace e vai alla successiva" = "Like and Go to Next";
 "Non mi piace e vai alla successiva" = "Dislike and Go to Next";
 "Mi piace (filtro)" = "Liked";
+
+/* Foto non disponibili (F-16) */
+"Reinserisci «%@» per modificare questa foto." = "Reinsert “%@” to edit this photo.";
+"Il file «%@» non si trova più in «%@». È stato spostato, rinominato o eliminato." = "The file “%@” is no longer in “%@”. It was moved, renamed or deleted.";
+"Al posto di «%@» c’è un file diverso." = "A different file has replaced “%@”.";
+"Non disponibile: «%@» espulso" = "Unavailable: “%@” ejected";
+"Non disponibile: file mancante" = "Unavailable: file missing";
+"Non disponibile: file diverso" = "Unavailable: different file";
+"«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "“%@” ejected: the open photo stays editable until you switch photos.";
+"%d foto non disponibili saltate." = "%d unavailable photos skipped.";
+"%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d edited photos are unavailable and can’t be exported until you reinsert the disk.";

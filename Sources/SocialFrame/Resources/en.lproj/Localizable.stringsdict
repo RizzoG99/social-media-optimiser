@@ -98,5 +98,37 @@
 			<string>%d disliked photos skipped.</string>
 		</dict>
 	</dict>
+	<key>%d foto non disponibili saltate.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d unavailable photo skipped.</string>
+			<key>other</key>
+			<string>%d unavailable photos skipped.</string>
+		</dict>
+	</dict>
+	<key>%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d edited photo is unavailable and can’t be exported until you reinsert the disk.</string>
+			<key>other</key>
+			<string>%d edited photos are unavailable and can’t be exported until you reinsert the disk.</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

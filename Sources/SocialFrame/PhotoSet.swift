@@ -14,7 +14,9 @@ struct EditorSnapshot: Equatable {
 /// proprietà di `EditorModel`; questi campi si aggiornano al cambio foto.
 struct PhotoItem: Identifiable {
     let id = UUID()
-    let url: URL
+    /// Percorso dell'originale. Cambia solo se lo stesso volume viene rimontato o rinominato
+    /// con un altro percorso (F-16).
+    var url: URL
     var edit = EditState()
     var preset: Preset
     var undoStack: [EditorSnapshot] = []
@@ -28,6 +30,10 @@ struct PhotoItem: Identifiable {
     /// Valutazione (#16, ADR-018): vive solo qui, anche per la foto attiva. Non è una
     /// modifica: fuori da snapshot, cronologia e stato di esportazione.
     var rating = PhotoRating.none
+    /// Volume e identità del file letti all'import (F-16, ADR-020).
+    var origin: FileOrigin?
+    /// Originale raggiungibile o no (F-16): come la valutazione, non è una modifica.
+    var availability = PhotoAvailability.available
 
     init(url: URL, preset: Preset) {
         self.url = url
@@ -88,13 +94,18 @@ enum ExportPlan {
         let source: URL
         let preset: Preset
         var rating = PhotoRating.none
+        /// Originale leggibile: falso per le foto non disponibili (F-16), tranne la foto attiva
+        /// con il documento già in memoria.
+        var available = true
     }
 
-    /// Esporta tutto salta le foto "Non mi piace" (#16): richieste da esportare e numero
-    /// di quelle saltate.
-    static func included(_ requests: [Request]) -> (requests: [Request], skipped: Int) {
-        let kept = requests.filter { $0.rating != .rejected }
-        return (kept, requests.count - kept.count)
+    /// Esporta tutto salta le foto "Non mi piace" (#16) e quelle non disponibili (F-16):
+    /// richieste da esportare e numero delle une e delle altre. Una foto rifiutata conta solo
+    /// tra le rifiutate.
+    static func included(_ requests: [Request]) -> (requests: [Request], skipped: Int, unavailable: Int) {
+        let rated = requests.filter { $0.rating != .rejected }
+        let kept = rated.filter(\.available)
+        return (kept, requests.count - rated.count, rated.count - kept.count)
     }
 
     struct Entry: Equatable {
