@@ -195,6 +195,12 @@ Non provati: trascinamento di file sul canvas, avvio di Autolivella durante una 
 - Non misurati: trascinamento continuo degli slider dell'inspector (segnalazione in questa pagina, sezione "Riscontro utente"), set grandi (50–100 foto: `FilmstripValues` ricalcola tutte le celle a ogni modifica, solo pubblicazione condizionata), import iniziale.
 - Nessun test protegge la scelta decisiva (`@State` invece di `@StateObject` in `SocialFrameApp`): tornare a `@StateObject` non fa fallire la suite; la protezione è la misura e ADR-016.
 
+## Pacchetti universale e Apple Silicon — 22 novembre 2026
+
+`swift test --enable-code-coverage`: **70 test passati**. `./scripts/release.sh 0.2.0 --unsigned` compila con `build-app.sh` e genera due DMG, montati in sola lettura per verificare architetture, versione/build, firma ad hoc, risorse e collegamento ad Applicazioni. Il pacchetto universale contiene arm64 + x86_64; quello dedicato contiene soltanto arm64. Dettagli e dimensioni in [rilascio.md](rilascio.md#verifica-delle-due-varianti--22-novembre-2026).
+
+Nessun nuovo collaudo UI, Intel/Rosetta o macOS minimo. Firma Developer ID, notarizzazione e ticket non eseguiti: manca il certificato Developer ID Application. Prima della pubblicazione restano le verifiche sui pacchetti finali indicate nella procedura di rilascio.
+
 ## Set di foto e pellicola (ADR-014) — 18 novembre 2026
 
 Implementati F-11…F-13: `PhotoItem`/`ExportPlan`/`PhotoImport` in `Sources/SocialFrame/PhotoSet.swift`, pellicola in `Filmstrip.swift`, set e Esporta tutto in `EditorModel`, comandi in `EditorCommands`, avviso d'uscita in `SocialFrameApp`. Requisiti e analisi in `docs/analisi-set-foto.md`.
