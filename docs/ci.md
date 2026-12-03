@@ -17,6 +17,12 @@ Per aggiornare Xcode:
 
 Fonti ufficiali consultate il 12 novembre 2026: [immagini disponibili](https://github.com/actions/runner-images#available-images), [software dell'immagine Xcode 27](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md#xcode). L'immagine `macos-26` elenca toolchain 26.x: per la 27.1 si usa l'immagine dedicata, senza installazioni o download di Xcode nel job.
 
+## Build del progetto Xcode
+
+Dopo test e `build-app.sh`, lo step **Build Xcode project** costruisce `SocialFrame.xcodeproj` (ADR-019) in Release, universale e senza firma (`CODE_SIGNING_ALLOWED=NO`), con lo stesso `DEVELOPER_DIR`: la toolchain fissata non cambia. Poi controlla che il binario registri un SDK macOS 26 o successivo (altrimenti AppKit disattiverebbe il design di sistema), che il bundle contenga `it.lproj`, `en.lproj`, i bundle di risorse di `SocialCore` e `SocialFrame` e l'icona, e che non contenga bundle di test. I dati derivati vanno in `.build/xcode`, già ignorato da git.
+
+Lo step è stato eseguito in locale con lo script estratto dal workflow (Ruby/Psych), da `.build/xcode` vuoto, il 3 dicembre 2026: riuscito con Xcode 27.2 (27B52), `sdk 27.2`. In locale non c'era Xcode 27.1: il formato del progetto (`objectVersion 60`) è aperto da Xcode 15 e successivi, ma la prova sul runner 27.1 è quella della CI remota.
+
 ## Verifica della configurazione
 
 Il workflow è stato letto con Ruby/Psych e il suo step Toolchain estratto e verificato con `bash -n`. Lo step è riuscito sulla toolchain locale Xcode 27.1/build 27A9275, usando il percorso locale equivalente `/Applications/Xcode.app/Contents/Developer`. Due prove negative, percorso assente e risposta di una versione diversa, hanno prodotto l'errore atteso.

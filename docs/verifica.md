@@ -1,5 +1,17 @@
 # Verifica della versione 0.1
 
+## Progetto Xcode (#17) — 3 dicembre 2026
+
+Modifiche: `SocialFrame` diventa libreria (prodotto `SocialFrameKit`); `@main` in `App/SocialFrameMain.swift` (target `SocialFrameApp`, prodotto eseguibile `SocialFrame`); `SocialFrame.xcodeproj` con un target app e schema condiviso; step CI di build del progetto (ADR-019). Nessun cambiamento di comportamento dell'app.
+
+Toolchain locale: **Xcode 27.2 (27B52)**, non la 27.1 fissata in CI; l'esito sul runner 27.1 è nei check della PR.
+
+- `swift test --enable-code-coverage`: **109 test superati** (81 SocialFrame, 28 SocialCore), 4 nuovi in `XcodeProjectTests`. Controprove: aggiungendo `Sources/SocialFrame/Resources/fr.lproj` falliscono il controllo delle lingue del progetto e quello di `CFBundleLocalizations`; con `PRODUCT_MODULE_NAME = SocialFrame` fallisce il controllo del nome del modulo. Ripristinati entrambi.
+- `./scripts/build-app.sh` invariato e riuscito: `sdk 27.2`, risorse `AppIcon.icns`, due bundle SwiftPM, `en.lproj`, `it.lproj`.
+- `xcodebuild -scheme SocialFrame` Debug e Release (universale `x86_64 arm64`) riusciti: `minos 14.0`, `sdk 27.2` senza `vtool`; `Contents/Resources` con icona, `it.lproj`/`en.lproj`, `SocialFrame_SocialCore.bundle` e `SocialFrame_SocialFrame.bundle`, nessun bundle di test; firma ad hoc, identificatore `it.socialframe.editor`. `xcodebuild test` con lo schema esegue i test del package (provati `XcodeProjectTests` e `AutoLevelTests`).
+- App Release costruita da Xcode avviata (computer use in background, non XCUITest; una sola istanza, verificato con `pgrep`): con la lingua di sistema inglese interfaccia in inglese; con `-AppleLanguages (it)` sidebar, inspector, stato vuoto e menu (File, Modifica, Vista, Immagine, Finestra, Aiuto) in italiano; barra della finestra con lo stile di sistema di macOS 26+.
+- Non provati: apertura in Xcode 27.1, anteprime SwiftUI nel canvas di Xcode, Instruments sul target Xcode, avvio dell'app Xcode su macOS 14 o Intel. Apri/modifica/annulla/esporta non ripetuti sull'app Xcode: il codice dell'app è lo stesso della build SwiftPM.
+
 ## Valutazione delle foto (#16) — 3 dicembre 2026
 
 Modifiche: `PhotoRating` in `PhotoItem.rating`, fuori da snapshot, cronologia e `PhotoStatus`; `EditorModel.setRating`, `filmstripFilter`, `visibleItems`, navigazione e rimozione sulle foto visibili; `ExportPlan.included` (Esporta tutto salta le "Non mi piace"); modifiche delle rifiutate non protette dalle conferme; interruttori Mi piace / Non mi piace in toolbar, voci del menu Immagine con P / X / U e ⇧P / ⇧X, Vista › Pellicola (filtro), menu contestuale della cella, `onKeyPress` su canvas e pellicola, miniatura rifiutata attenuata con badge (ADR-018).

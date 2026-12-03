@@ -1,5 +1,21 @@
 # Decisioni architetturali (ADR)
 
+## ADR-019 — Progetto Xcode accanto al package
+
+**Stato:** accettato il 3 dicembre 2026 (#17).
+
+**Contesto:** il repository era solo SwiftPM. Xcode apriva `Package.swift`, ma senza un target applicazione: niente Info.plist, icona, lingue nel bundle principale né SDK reale nel binario, quindi niente vetro di sistema senza il passaggio `vtool` di `build-app.sh`. Servivano debug, anteprime SwiftUI e Instruments sull'app vera, e la possibilità futura di UI test. Vincoli della issue: nessuna dipendenza (niente XcodeGen o Tuist), sorgenti non duplicati, `swift test` e `build-app.sh` invariati.
+
+**Decisione:**
+- `SocialFrame` diventa una **libreria** con lo stesso nome (gli `@testable import SocialFrame` e il bundle `SocialFrame_SocialFrame.bundle` non cambiano), pubblicata come prodotto `SocialFrameKit` perché il nome `SocialFrame` resta all'eseguibile. Di pubblico ha solo `SocialFrameApp` (struttura, `init`, `body`); `AppDelegate` e il resto restano interni.
+- Il punto d'ingresso (`@main`) è l'unico file di `App/SocialFrameMain.swift`, target eseguibile `SocialFrameApp` con prodotto `SocialFrame`: `swift build` produce ancora `.build/<config>/SocialFrame` e `build-app.sh` non cambia.
+- `SocialFrame.xcodeproj` (scritto a mano, nella radice) ha un solo target app macOS 14+, Swift 5. Compila lo stesso `App/SocialFrameMain.swift` e collega il prodotto `SocialFrameKit` del package locale (`.`). Usa `Resources/Info.plist` e `AppIcon.icns` così come sono e copia nel bundle principale i file `.lproj` di `Sources/SocialFrame/Resources` (riferimenti, non copie). Xcode incorpora da solo i bundle di risorse SwiftPM dei target dell'app, non quelli di test. Il modulo dell'app si chiama `SocialFrameApp` (`PRODUCT_MODULE_NAME`): con il nome predefinito si chiamerebbe come la libreria importata. Firma "Sign to Run Locally", senza team.
+- Schema condiviso `SocialFrame`: Run sull'app, Test (⌘U) sui due target di test del package. Xcode elenca anche gli schemi generati dal package, tra cui un secondo `SocialFrame` per l'eseguibile SwiftPM; `xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame` usa quello del progetto.
+- **Release:** `scripts/release.sh` resta sul percorso `build-app.sh` (SwiftPM + `vtool`), già verificato per universale e firma. Il progetto Xcode convive e non lo sostituisce; passare la release a `xcodebuild archive` sarebbe una decisione separata.
+- **UI test:** non ancora. Un target XCUITest richiede un runner con permessi di automazione e firma anche in CI; resta un passo successivo, ora possibile.
+
+**Conseguenze:** il progetto non vede i file nuovi di `Sources/` (arrivano dal package), ma una nuova lingua UI va aggiunta anche ai due gruppi varianti del progetto e a `CFBundleLocalizations` in `Resources/Info.plist`, che Xcode non riscrive: `XcodeProjectTests` fallisce finché non coincidono, e controlla anche sorgenti compilati, prodotto collegato, deployment target, identificatore, nome del modulo e schema. La CI costruisce il progetto con lo stesso Xcode fissato e controlla SDK registrato e risorse del bundle (`docs/ci.md`).
+
 ## ADR-018 — Valutazione delle foto fuori dalla modifica
 
 **Stato:** accettato il 3 dicembre 2026 (#16). Precisa ADR-014 (set, Esporta tutto, protezione delle modifiche) e ADR-013 (toolbar e menu).
