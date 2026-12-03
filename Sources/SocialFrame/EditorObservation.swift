@@ -40,6 +40,9 @@ struct ShellValues: Equatable {
     var hasItems: Bool
     var errorMessage: String?
     var showImportChoice: Bool
+    /// Foglio d'import da un disco esterno con la spunta di copia (F-17).
+    var showExternalImport: Bool
+    var copyBeforeImport: Bool
     var showReplacementConfirmation: Bool
     /// Foto modificate non disponibili, citate dalla conferma di sostituzione (F-16).
     var unavailableProtectedCount: Int
@@ -63,6 +66,8 @@ struct ShellValues: Equatable {
         hasItems = !model.items.isEmpty
         errorMessage = model.errorMessage
         showImportChoice = model.showImportChoice
+        showExternalImport = model.showExternalImport
+        copyBeforeImport = model.copyBeforeImport
         showReplacementConfirmation = model.showReplacementConfirmation
         unavailableProtectedCount = model.unavailableProtectedCount
         canExportBeforeReplacing = model.canExportBeforeReplacing
@@ -166,6 +171,8 @@ struct StatusValues: Equatable {
     var hasDocument: Bool
     /// Pixel dell'originale con l'orientamento applicato, per Mostra originale (#15).
     var originalSize: String?
+    /// Copia all'import in corso (F-17): la barra offre Interrompi copia.
+    var isCopying: Bool
 
     @MainActor init(_ model: EditorModel) {
         status = model.status
@@ -177,6 +184,7 @@ struct StatusValues: Equatable {
         }
         hasDocument = model.document != nil
         originalSize = model.document.map { "\($0.pixelWidth) × \($0.pixelHeight) px" }
+        isCopying = model.isCopying
     }
 }
 

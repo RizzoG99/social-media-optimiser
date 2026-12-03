@@ -1,5 +1,24 @@
 # Decisioni architetturali (ADR)
 
+## ADR-021 — Copia facoltativa all'import da volumi esterni
+
+**Stato:** accettato il 3 dicembre 2026 (#32). Estende F-01, F-08 e F-11; si appoggia a ADR-020. Analisi in `docs/analisi-copia-import.md`.
+
+**Contesto:** con ADR-020 una scheda espulsa lascia le foto nel set ma non modificabili. Chi vuole tenere gli scatti sul Mac doveva copiarli dal Finder e poi importarli. Una copia automatica o una cache nascosta contraddirebbe F-08: i file devono stare dove l'utente decide.
+
+**Decisione:**
+- Volume esterno = locale, non il disco di avvio, rimovibile **o** espellibile (`VolumeInfo.isExternal`). `volumeIsInternal` non conta: la scheda nel lettore integrato risulta interna. Si leggono solo le proprietà del volume dei file e delle cartelle scelti.
+- Un solo foglio SwiftUI (`ExternalImportSheet`) sostituisce, per queste selezioni, la domanda Aggiungi/Sostituisci e aggiunge la spunta di copia: un `confirmationDialog` non può contenere una spunta. Il pulsante memorizza la scelta e chiude il foglio; la scelta si esegue nell'`onDismiss`. Il pannello della cartella è a sua volta un foglio: aperto mentre il foglio d'import si chiudeva, non compariva e l'import restava sospeso (visto sull'app reale; la conferma di sostituzione segue la stessa via). Per lo stesso motivo il pannello si attacca alla finestra principale, mai a `keyWindow`, che in quel momento è ancora la finestra del foglio.
+- `CopyPlan` calcola il piano senza scritture (mantieni, riusa, copia con nome) e `CopyPlan.perform` copia sotto `.UUID-nome.partial` e rinomina con `moveItem`, che non sostituisce; un nome occupato nel frattempo passa al suffisso successivo. `ImportEnvironment` (volume, spazio, copia) è iniettato nell'`init` di `EditorModel`; i test simulano scheda, spazio e copia lenta, e sostituiscono il pannello con `copyFolderPicker`.
+- La copia è un `Task` interrompibile tra un file e l'altro: il file in corso termina (la copia di sistema non si interrompe a metà) e le copie complete entrano nel set con lo stato "Copia interrotta". Durante la copia un nuovo import viene rifiutato con un messaggio nella barra di stato.
+- Sola preferenza ricordata: l'ultima cartella (`lastCopyFolder`), ignorata se non esiste più o sta su un volume esterno.
+
+**Differenze dall'analisi:** il messaggio del pannello non indica numero e peso dei file (servirebbe espandere le cartelle sul MainActor prima di mostrarlo); una cartella sullo stesso disco o senza spazio chiude il flusso con un messaggio invece di riaprire il pannello; una cartella non scrivibile produce un errore per file nel riepilogo, non un controllo preventivo.
+
+**Alternative scartate:** copia automatica o cache dell'app (F-08); un dialogo separato prima della domanda d'import (due domande di fila, scelta dell'utente); ricordare la spunta o "Non chiedere più" (scelta dell'utente); `NSFileCoordinator` o copia per blocchi per interrompere a metà file (complessità per secondi di attesa).
+
+**Conseguenze:** i file copiati appartengono all'utente e non vengono mai rimossi dall'app; rifare l'import nella stessa cartella riusa le copie già fatte, quindi riprende dopo un'interruzione. La copia non verifica i file dopo averli scritti.
+
 ## ADR-020 — Disponibilità degli originali su volumi rimovibili
 
 **Stato:** accettato il 3 dicembre 2026 (#31). Precisa ADR-014 e ADR-018. Analisi in `docs/analisi-scheda-espulsa.md`.

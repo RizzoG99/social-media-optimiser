@@ -66,6 +66,10 @@ struct EditorView: View {
         } message: {
             Text("Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.")
         }
+        .sheet(isPresented: Binding(get: { state.showExternalImport }, set: { model.showExternalImport = $0 }),
+               onDismiss: model.externalImportSheetDidClose) {
+            ExternalImportSheet(model: model, hasItems: state.hasItems, copy: state.copyBeforeImport)
+        }
         .confirmationDialog("Esportare le modifiche prima di sostituire il set?", isPresented: model.binding(\.showReplacementConfirmation), titleVisibility: .visible) {
             Button("Esporta e apri…", action: model.exportAndOpenPendingImage)
                 .disabled(!state.canExportBeforeReplacing)
@@ -207,10 +211,12 @@ extension EditorView {
 /// Solo stato breve, come la barra di stato del Finder: nessun controllo.
 struct EditorStatusBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let model: EditorModel
     @ObservedObject var viewState: EditorViewState
     @StateObject private var slice: ModelSlice<StatusValues>
 
     init(model: EditorModel, viewState: EditorViewState) {
+        self.model = model
         _viewState = ObservedObject(wrappedValue: viewState)
         _slice = StateObject(wrappedValue: ModelSlice(model: model, read: StatusValues.init))
     }
@@ -226,6 +232,11 @@ struct EditorStatusBar: View {
             Text(state.status).lineLimit(1).truncationMode(.middle)
                 .contentTransition(.opacity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: state.status)
+            if state.isCopying {
+                Button("Interrompi copia", action: model.cancelCopy)
+                    .buttonStyle(.link)
+                    .help("Le foto già copiate entrano nel set; le altre restano sul disco.")
+            }
             Spacer(minLength: 12)
             if let position = state.position {
                 Text(position).monospacedDigit()
@@ -242,6 +253,55 @@ struct EditorStatusBar: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+// MARK: - Import da disco esterno
+
+/// Unica domanda dell'import da scheda, chiavetta o disco esterno (F-17): Aggiungi/Sostituisci
+/// (o Importa, senza set) con la spunta per copiare prima le foto sul Mac. Un foglio e non un
+/// `confirmationDialog`, che non può contenere una spunta.
+struct ExternalImportSheet: View {
+    let model: EditorModel
+    let hasItems: Bool
+    let copy: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label {
+                Text(hasItems ? "Aggiungere le foto al set aperto?" : "Importare le foto dal disco esterno?")
+                    .font(.headline)
+            } icon: {
+                Image(systemName: "externaldrive").foregroundStyle(.secondary)
+            }
+            Text(hasItems ? "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove."
+                          : "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso.")
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.secondary)
+            Toggle("Copia le foto sul Mac prima di importarle", isOn: model.binding(\.copyBeforeImport))
+                .toggleStyle(.checkbox)
+            if copy {
+                Text("Dopo sceglierai la cartella. Gli originali restano sul disco.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                // Annulla chiude solo il foglio: `onDismiss` senza scelta annulla l'import.
+                Button("Annulla", role: .cancel) { model.showExternalImport = false }
+                    .keyboardShortcut(.cancelAction)
+                if hasItems {
+                    Button("Sostituisci il set") { model.chooseExternalImport(.replace) }
+                    Button("Aggiungi al set") { model.chooseExternalImport(.append) }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Importa") { model.chooseExternalImport(.replace) }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(.top, 4)
+        }
+        .padding(20)
+        .frame(width: 420)
     }
 }
 
