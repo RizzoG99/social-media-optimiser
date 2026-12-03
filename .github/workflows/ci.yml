@@ -1,7 +1,25 @@
 name: macOS quality
 on:
+  # Il push esegue la CI solo su main e sui tag di release: i branch delle PR
+  # sono già coperti da pull_request (prima ogni PR girava due volte).
+  # Le modifiche di sola documentazione non avviano la CI (docs/ci.md);
+  # i due elenchi paths-ignore vanno tenuti uguali.
   push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.agents/**'
+      - '.claude/**'
+      - '.codex/**'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.agents/**'
+      - '.claude/**'
+      - '.codex/**'
 jobs:
   test:
     # Xcode 27 requires the dedicated macOS 27 image (currently public preview).

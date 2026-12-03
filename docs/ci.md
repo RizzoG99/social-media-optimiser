@@ -17,6 +17,14 @@ Per aggiornare Xcode:
 
 Fonti ufficiali consultate il 12 novembre 2026: [immagini disponibili](https://github.com/actions/runner-images#available-images), [software dell'immagine Xcode 27](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md#xcode). L'immagine `macos-26` elenca toolchain 26.x: per la 27.1 si usa l'immagine dedicata, senza installazioni o download di Xcode nel job.
 
+## Quando parte la CI
+
+- **Pull request:** a ogni PR verso qualunque branch.
+- **Push:** solo su `main` (dopo un merge) e sui tag `v*` di release. I push sui branch delle PR non avviano un secondo job identico a quello della PR, quindi ogni PR usa un solo runner `xcode-27`.
+- **Solo documentazione:** se tutti i file cambiati rientrano in `**/*.md`, `LICENSE`, `.agents/**`, `.claude/**` o `.codex/**`, la CI non parte (`paths-ignore`). Basta un file fuori da questo elenco perché parta per intero. Nessun test né script legge i file Markdown; le skill e le impostazioni degli agenti non entrano nella build.
+- I tag ignorano i filtri sui percorsi: un tag di release avvia sempre la CI.
+- Nessun check è richiesto su `main`. Se in futuro lo diventasse, una PR di sola documentazione resterebbe in attesa di un check che non parte: andrebbe aggiunto un job leggero sempre presente o tolto il filtro.
+
 ## Build del progetto Xcode
 
 Dopo test e `build-app.sh`, lo step **Build Xcode project** costruisce `SocialFrame.xcodeproj` (ADR-019) in Release, universale e senza firma (`CODE_SIGNING_ALLOWED=NO`), con lo stesso `DEVELOPER_DIR`: la toolchain fissata non cambia. Poi controlla che il binario registri un SDK macOS 26 o successivo (altrimenti AppKit disattiverebbe il design di sistema), che il bundle contenga `it.lproj`, `en.lproj`, i bundle di risorse di `SocialCore` e `SocialFrame` e l'icona, e che non contenga bundle di test. I dati derivati vanno in `.build/xcode`, già ignorato da git.
