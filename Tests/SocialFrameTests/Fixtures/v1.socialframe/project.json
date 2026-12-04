@@ -1,0 +1,92 @@
+{
+  "formatVersion" : 1,
+  "writer" : "0.2.0",
+  "activePhotoID" : "6F1C2A10-0000-4000-8000-000000000002",
+  "settings" : {
+    "exportFormat" : "png",
+    "jpegQuality" : 0.85,
+    "grid" : "goldenRatio",
+    "gridOpacity" : 0.5,
+    "destinationGuides" : false
+  },
+  "photos" : [
+    {
+      "id" : "6F1C2A10-0000-4000-8000-000000000001",
+      "rating" : "liked",
+      "preset" : { "id" : "instagram-portrait", "platform" : "instagram", "name" : "Post verticale", "width" : 1080, "height" : 1350 },
+      "edit" : {
+        "panX" : 0.125,
+        "panY" : -0.0625,
+        "zoom" : 1.25,
+        "straightenDegrees" : 0,
+        "quarterTurns" : 0,
+        "sharpening" : "none",
+        "cloneStrokes" : []
+      },
+      "preserved" : {
+        "preset" : { "id" : "instagram-portrait", "platform" : "instagram", "name" : "Post verticale", "width" : 1080, "height" : 1350 },
+        "edit" : { "panX" : 0, "panY" : 0, "zoom" : 1, "straightenDegrees" : 0, "quarterTurns" : 0, "sharpening" : "none", "cloneStrokes" : [] }
+      },
+      "source" : {
+        "bookmark" : "Ym9va21hcmstMQ==",
+        "relativePath" : "Foto/DSCF0001.jpg",
+        "absolutePath" : "/Users/esempio/Progetti/Foto/DSCF0001.jpg",
+        "volume" : { "uuid" : "0A1B2C3D-0000-4000-8000-00000000AAAA", "name" : "Macintosh HD", "path" : "/" },
+        "pathInVolume" : [ "Users", "esempio", "Progetti", "Foto", "DSCF0001.jpg" ],
+        "fileSize" : 2048576,
+        "modificationDate" : 786543210.123456
+      }
+    },
+    {
+      "id" : "6F1C2A10-0000-4000-8000-000000000002",
+      "rating" : "rejected",
+      "preset" : { "id" : "youtube-thumbnail", "platform" : "youtube", "name" : "Miniatura 4K", "width" : 3840, "height" : 2160 },
+      "edit" : {
+        "panX" : -0.25,
+        "panY" : 0.1,
+        "zoom" : 2,
+        "straightenDegrees" : -2.5,
+        "quarterTurns" : 1,
+        "sharpening" : "standard",
+        "cloneStrokes" : [
+          { "sourceX" : 0.2, "sourceY" : 0.3, "targetX" : 0.6, "targetY" : 0.7, "radius" : 0.05 }
+        ]
+      },
+      "preserved" : {
+        "preset" : { "id" : "youtube-thumbnail", "platform" : "youtube", "name" : "Miniatura 4K", "width" : 3840, "height" : 2160 },
+        "edit" : {
+          "panX" : -0.25, "panY" : 0.1, "zoom" : 2, "straightenDegrees" : -2.5, "quarterTurns" : 1, "sharpening" : "standard",
+          "cloneStrokes" : [ { "sourceX" : 0.2, "sourceY" : 0.3, "targetX" : 0.6, "targetY" : 0.7, "radius" : 0.05 } ]
+        }
+      },
+      "exported" : {
+        "preset" : { "id" : "youtube-thumbnail", "platform" : "youtube", "name" : "Miniatura 4K", "width" : 3840, "height" : 2160 },
+        "edit" : {
+          "panX" : -0.25, "panY" : 0.1, "zoom" : 2, "straightenDegrees" : -2.5, "quarterTurns" : 1, "sharpening" : "standard",
+          "cloneStrokes" : [ { "sourceX" : 0.2, "sourceY" : 0.3, "targetX" : 0.6, "targetY" : 0.7, "radius" : 0.05 } ]
+        }
+      },
+      "source" : {
+        "absolutePath" : "/Volumes/SD32/DCIM/100MSDCF/DSC00002.ARW",
+        "volume" : { "uuid" : "5E5E5E5E-0000-4000-8000-00000000BBBB", "name" : "SD32", "path" : "/Volumes/SD32" },
+        "pathInVolume" : [ "DCIM", "100MSDCF", "DSC00002.ARW" ],
+        "fileSize" : 25165824,
+        "modificationDate" : 786000000.5
+      }
+    },
+    {
+      "id" : "6F1C2A10-0000-4000-8000-000000000003",
+      "rating" : "none",
+      "preset" : { "id" : "tiktok-cover", "platform" : "instagram", "name" : "Copertina TikTok", "width" : 1080, "height" : 1920 },
+      "edit" : { "panX" : 0, "panY" : 0, "zoom" : 1.5, "straightenDegrees" : 0, "quarterTurns" : 0, "sharpening" : "low", "cloneStrokes" : [] },
+      "preserved" : {
+        "preset" : { "id" : "tiktok-cover", "platform" : "instagram", "name" : "Copertina TikTok", "width" : 1080, "height" : 1920 },
+        "edit" : { "panX" : 0, "panY" : 0, "zoom" : 1, "straightenDegrees" : 0, "quarterTurns" : 0, "sharpening" : "none", "cloneStrokes" : [] }
+      },
+      "source" : {
+        "relativePath" : "Foto/IMG_0003.HEIC",
+        "absolutePath" : "/Users/esempio/Progetti/Foto/IMG_0003.HEIC"
+      }
+    }
+  ]
+}
