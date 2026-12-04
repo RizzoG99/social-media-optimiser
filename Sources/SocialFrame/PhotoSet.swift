@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Stato annullabile di una foto: modifica e formato social. Fa parte della
 /// cronologia e decide se una foto ha modifiche non esportate.
-struct EditorSnapshot: Equatable {
+struct EditorSnapshot: Equatable, Sendable {
     let edit: EditState
     let preset: Preset
 }
@@ -13,7 +13,8 @@ struct EditorSnapshot: Equatable {
 /// Una foto del set in memoria (F-11). Finché è attiva, lo stato vive nelle
 /// proprietà di `EditorModel`; questi campi si aggiornano al cambio foto.
 struct PhotoItem: Identifiable {
-    let id = UUID()
+    /// Identificativo stabile: salvato nel progetto e usato per il nome della miniatura (#36).
+    let id: UUID
     /// Percorso dell'originale. Cambia solo se lo stesso volume viene rimontato o rinominato
     /// con un altro percorso (F-16).
     var url: URL
@@ -27,6 +28,12 @@ struct PhotoItem: Identifiable {
     var exportedSnapshot: EditorSnapshot?
     /// Miniatura del risultato modificato, mai esportata.
     var thumbnail: NSImage?
+    /// La stessa miniatura già codificata in JPEG su bianco (`ProjectThumbnail`), preparata fuori
+    /// dal MainActor insieme a `thumbnail`: il salvataggio del progetto la copia senza ricodificarla.
+    var thumbnailJPEG: Data?
+    /// Segnalibro normale dell'originale (#36), creato fuori dal MainActor all'import o letto dal
+    /// progetto. Si conserva anche quando il file non è raggiungibile.
+    var bookmark: Data?
     /// Valutazione (#16, ADR-018): vive solo qui, anche per la foto attiva. Non è una
     /// modifica: fuori da snapshot, cronologia e stato di esportazione.
     var rating = PhotoRating.none
@@ -35,7 +42,8 @@ struct PhotoItem: Identifiable {
     /// Originale raggiungibile o no (F-16): come la valutazione, non è una modifica.
     var availability = PhotoAvailability.available
 
-    init(url: URL, preset: Preset) {
+    init(id: UUID = UUID(), url: URL, preset: Preset) {
+        self.id = id
         self.url = url
         self.preset = preset
         preservedSnapshot = EditorSnapshot(edit: EditState(), preset: preset)
@@ -55,7 +63,7 @@ enum PhotoStatus: Equatable {
 }
 
 /// Valutazione di una foto del set (#16), come Scelta/Rifiutata di Lightroom Classic.
-enum PhotoRating: Equatable {
+enum PhotoRating: Equatable, Sendable {
     case none, liked, rejected
 }
 

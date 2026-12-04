@@ -12,8 +12,8 @@ let editorSignposter = OSSignposter(subsystem: "it.socialframe", category: .poin
 final class EditorModel: ObservableObject {
     @Published var document: ImageDocument?
     @Published var sourceURL: URL?
-    @Published var preset = Preset.all[0] { didSet { requestPreview() } }
-    @Published var edit = EditState() { didSet { requestPreview() } }
+    @Published var preset = Preset.all[0] { didSet { requestPreview(); if preset != oldValue { editDidChange() } } }
+    @Published var edit = EditState() { didSet { requestPreview(); if edit != oldValue { editDidChange() } } }
     @Published var preview: NSImage?
     @Published private(set) var cropPreview: NSImage?
     /// Originale intero per Mostra originale (#15), della foto attiva. Solo presentazione:
@@ -35,11 +35,14 @@ final class EditorModel: ObservableObject {
     private(set) var isRendering = false
     /// Pubblicato solo per i rendering lenti (oltre 200 ms), per l'indicatore nella barra di stato.
     @Published private(set) var showsRenderProgress = false
-    @Published var png = false
-    @Published var jpegQuality = 0.95
-    @Published var gridStyle: CompositionGrid = .thirds
-    @Published var gridOpacity = 0.75
-    @Published var showDestinationGuides = true
+    // Impostazioni del lavoro: si salvano nel progetto (#36).
+    @Published var png = false { didSet { if png != oldValue { persistentStateDidChange() } } }
+    @Published var jpegQuality = 0.95 { didSet { if jpegQuality != oldValue { persistentStateDidChange() } } }
+    @Published var gridStyle: CompositionGrid = .thirds { didSet { if gridStyle != oldValue { persistentStateDidChange() } } }
+    @Published var gridOpacity = 0.75 { didSet { if gridOpacity != oldValue { persistentStateDidChange() } } }
+    @Published var showDestinationGuides = true {
+        didSet { if showDestinationGuides != oldValue { persistentStateDidChange() } }
+    }
     @Published var showReplacementConfirmation = false
     /// File in attesa della scelta Aggiungi/Sostituisci o della conferma di sostituzione.
     @Published private(set) var pendingImportURLs: [URL] = []
@@ -70,10 +73,108 @@ final class EditorModel: ObservableObject {
             try AutoLevelEstimator().estimate(document: document, preset: preset, edit: edit)
         }.value
     }, readOrigin: @escaping @Sendable (URL) -> FileOrigin? = { FileOrigin.read($0) },
-         importEnvironment: ImportEnvironment = .system) {
+         importEnvironment: ImportEnvironment = .system,
+         onPersistentChange: (@MainActor () -> Void)? = nil) {
         self.estimateLevel = estimateLevel
         self.readOrigin = readOrigin
         self.importEnvironment = importEnvironment
+        self.onPersistentChange = onPersistentChange
+    }
+
+    // MARK: - Progetto (#36, ADR-022 in proposta)
+
+    /// Chiamata a ogni cambiamento di ciò che il progetto salva: foto, ordine, modifiche, preset,
+    /// valutazioni, stato esportato, foto attiva, impostazioni del lavoro. Mai per pan in corso,
+    /// filtro, stato di vista, disponibilità (F-16) o miniature. Il documento (passo 2) vi chiamerà
+    /// `updateChangeCount`; il model non conosce `NSDocument`.
+    var onPersistentChange: (@MainActor () -> Void)?
+    /// Vero mentre l'editor carica uno stato che non è una modifica: cambio foto, editor vuoto,
+    /// `restore(from:)`. Non pubblicato.
+    private var isApplyingState = false
+    /// Modifica e preset all'inizio di un gesto continuo: alla fine si segnala solo se cambiati.
+    private var interactionStart: EditorSnapshot?
+
+    private func persistentStateDidChange() {
+        guard !isApplyingState else { return }
+        onPersistentChange?()
+    }
+
+    /// Modifica o preset della foto attiva cambiati. Durante un gesto si aspetta `endInteraction`.
+    private func editDidChange() {
+        guard !isApplyingState, !isInteracting else { return }
+        persistentStateDidChange()
+    }
+
+    /// Fotografia di valori di ciò che il progetto salva. Sul MainActor, solo copie: le miniature
+    /// e i segnalibri sono già pronti; codifica JSON e scrittura avvengono fuori. Legge la foto
+    /// attiva dalle proprietà dell'editor, senza `stashActive` (vale anche durante import, export
+    /// o apertura di un'altra foto). La foto attiva si salva anche se il filtro la nasconde.
+    func projectSnapshot() -> ProjectSnapshot {
+        let photos = items.map { item -> PhotoSnapshot in
+            let active = item.id == selectedItemID
+            return PhotoSnapshot(id: item.id, url: item.url, origin: item.origin, bookmark: item.bookmark,
+                                 current: active ? Snapshot(edit: edit, preset: preset) : item.snapshot,
+                                 preserved: active ? preservedSnapshot ?? item.preservedSnapshot : item.preservedSnapshot,
+                                 exported: active ? exportedSnapshot : item.exportedSnapshot,
+                                 rating: item.rating, thumbnailJPEG: item.thumbnailJPEG)
+        }
+        return ProjectSnapshot(activePhotoID: selectedItemID, settings: projectSettings, photos: photos)
+    }
+
+    var projectSettings: ProjectSettings {
+        ProjectSettings(png: png, jpegQuality: jpegQuality, gridStyle: gridStyle, gridOpacity: gridOpacity,
+                        showDestinationGuides: showDestinationGuides)
+    }
+
+    /// Riapre un progetto letto: foto, ordine, modifiche, valutazioni, snapshot e impostazioni;
+    /// cronologia vuota e filtro azzerato. La foto attiva si prepara subito nell'editor (miniatura e
+    /// modifica) e si decodifica fuori dal MainActor; un originale mancante la lascia non
+    /// disponibile (F-16). Non chiama `onPersistentChange`. La ricerca degli originali spostati è #37.
+    func restore(from contents: ProjectContents) {
+        importTask?.cancel(); importTask = nil
+        selectTask?.cancel(); selectTask = nil
+        copyTask?.cancel(); copyTask = nil
+        isImporting = false; isCopying = false
+        isInteracting = false; interactionStart = nil
+        cancelReplacement(); cancelRemoval(); cancelExportAll()
+        isApplyingState = true
+        defer { isApplyingState = false }
+        let snapshot = contents.snapshot
+        png = snapshot.settings.png
+        jpegQuality = snapshot.settings.jpegQuality
+        gridStyle = snapshot.settings.gridStyle
+        gridOpacity = snapshot.settings.gridOpacity
+        showDestinationGuides = snapshot.settings.showDestinationGuides
+        items = []
+        filmstripFilter = .all
+        clearEditor()
+        isLoading = false
+        errorMessage = nil
+        var seen = Set<UUID>()
+        items = snapshot.photos.compactMap { photo in
+            guard seen.insert(photo.id).inserted else { return nil }
+            var item = PhotoItem(id: photo.id, url: photo.url, preset: photo.current.preset)
+            item.edit = photo.current.edit
+            item.preservedSnapshot = photo.preserved
+            item.exportedSnapshot = photo.exported
+            item.rating = photo.rating
+            item.origin = photo.origin
+            item.bookmark = photo.bookmark
+            item.thumbnailJPEG = photo.thumbnailJPEG
+            item.thumbnail = contents.thumbnails[photo.id].map { NSImage(thumbnail: $0) }
+            return item
+        }
+        guard let active = items.first(where: { $0.id == snapshot.activePhotoID }) ?? items.first else { return }
+        // L'editor mostra subito la foto attiva: una fotografia presa prima della decodifica
+        // legge già i suoi valori, e `activate` li ritrova uguali.
+        selectedItemID = active.id
+        sourceURL = active.url
+        preset = active.preset
+        edit = active.edit
+        preservedSnapshot = active.preservedSnapshot
+        exportedSnapshot = active.exportedSnapshot
+        preview = active.thumbnail
+        load(active)
     }
 
     // MARK: - Copia all'import (F-17, ADR-021)
@@ -451,13 +552,16 @@ final class EditorModel: ObservableObject {
                 // sviluppare il RAW né preparare il proxy (ADR-015).
                 let forEditing = !activated
                 do {
-                    let (document, thumbnail, origin) = try await Task.detached(priority: .userInitiated) { () throws -> (ImageDocument, CGImage?, FileOrigin?) in
+                    let (document, thumbnail, origin, encoded, bookmark) = try await Task.detached(priority: .userInitiated) { () throws -> (ImageDocument, CGImage?, FileOrigin?, Data?, Data?) in
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
                         let origin = readOrigin(url)
                         let document = try ImageDocument(url: url, preparesForEditing: forEditing)
                         let rendered = try? renderer.render(document: document, preset: preset, edit: EditState(), maxPixelSize: 320)
-                        return (document, rendered.flatMap { PhotoImport.thumbnail(from: $0) }, origin)
+                        let thumbnail = rendered.flatMap { PhotoImport.thumbnail(from: $0) }
+                        // Miniatura e segnalibro pronti per il progetto (#36): il salvataggio li copia.
+                        return (document, thumbnail, origin, thumbnail.flatMap(ProjectThumbnail.encode),
+                                SourceRecord.makeBookmark(for: url))
                     }.value
                     guard !Task.isCancelled else { return }
                     if mode == .replace && !activated {
@@ -466,9 +570,12 @@ final class EditorModel: ObservableObject {
                     }
                     var item = PhotoItem(url: url, preset: preset)
                     item.thumbnail = thumbnail.map { NSImage(thumbnail: $0) }
+                    item.thumbnailJPEG = encoded
+                    item.bookmark = bookmark
                     item.origin = origin
                     items.append(item)
                     added += 1
+                    persistentStateDidChange()
                     if !activated {
                         activated = true
                         // La foto nuova non ha valutazione: un filtro la nasconderebbe (ADR-018).
@@ -534,7 +641,10 @@ final class EditorModel: ObservableObject {
         let target = id ?? selectedItemID
         guard let target, let index = items.firstIndex(where: { $0.id == target }),
               target != selectedItemID || canRate else { return }
-        if items[index].rating != rating { items[index].rating = rating }
+        if items[index].rating != rating {
+            items[index].rating = rating
+            persistentStateDidChange()
+        }
         guard target == selectedItemID else { return }
         if advance, let next = neighbor(of: index, step: 1) {
             select(next.id)
@@ -660,6 +770,15 @@ final class EditorModel: ObservableObject {
     }
 
     private func activate(_ item: PhotoItem, document: ImageDocument?) {
+        // Un gesto interrotto dal cambio foto ha già cambiato la foto lasciata.
+        let interrupted = isInteracting && interactionStart.map { $0 != Snapshot(edit: edit, preset: preset) } == true
+        let changesSelection = selectedItemID != item.id
+        let applying = isApplyingState
+        isApplyingState = true
+        defer {
+            isApplyingState = applying
+            if interrupted || changesSelection { persistentStateDidChange() }
+        }
         stashActive()
         cancelCrop()
         revision += 1
@@ -680,7 +799,7 @@ final class EditorModel: ObservableObject {
         if let thumbnail = items.first(where: { $0.id == item.id })?.thumbnail { preview = thumbnail }
         editorSignposter.emitEvent("Segnaposto")
         lastFrame = nil
-        isInteracting = false
+        isInteracting = false; interactionStart = nil
         autoLevelMessage = nil
         if document == nil {
             // Foto non disponibile (F-16): resta la miniatura con il messaggio sul canvas.
@@ -803,6 +922,9 @@ final class EditorModel: ObservableObject {
     }
 
     private func clearEditor() {
+        let applying = isApplyingState
+        isApplyingState = true
+        defer { isApplyingState = applying }
         revision += 1
         cancelCrop()
         document = nil
@@ -846,6 +968,7 @@ final class EditorModel: ObservableObject {
         guard !isExporting, let index = items.firstIndex(where: { $0.id == id }) else { return }
         let wasSelected = id == selectedItemID
         items.remove(at: index)
+        persistentStateDidChange()
         guard wasSelected else { return }
         selectTask?.cancel(); selectTask = nil
         // La foto rimossa non va salvata: si lascia l'editor senza selezione.
@@ -1109,11 +1232,17 @@ final class EditorModel: ObservableObject {
     /// la miniatura e la pellicola non cambiano a ogni evento, solo alla fine del gesto.
     private(set) var isInteracting = false
 
-    func beginInteraction() { isInteracting = true }
+    func beginInteraction() {
+        if !isInteracting { interactionStart = Snapshot(edit: edit, preset: preset) }
+        isInteracting = true
+    }
 
     func endInteraction() {
         guard isInteracting else { return }
         isInteracting = false
+        // Il pan in corso non segnala nulla: solo il risultato del gesto, se diverso dall'inizio.
+        if let start = interactionStart, start != Snapshot(edit: edit, preset: preset) { persistentStateDidChange() }
+        interactionStart = nil
         // Se il worker sta ancora renderizzando, la miniatura arriva con l'ultimo fotogramma.
         if previewTask == nil { refreshThumbnail() }
     }
@@ -1125,10 +1254,17 @@ final class EditorModel: ObservableObject {
               let itemID = selectedItemID else { return }
         let image = frame.image, requestedRevision = revision
         Task {
-            let thumbnail = await Task.detached(priority: .utility) { PhotoImport.thumbnail(from: image) }.value
+            let (thumbnail, encoded) = await Task.detached(priority: .utility) { () -> (CGImage?, Data?) in
+                let thumbnail = PhotoImport.thumbnail(from: image)
+                return (thumbnail, thumbnail.flatMap(ProjectThumbnail.encode))
+            }.value
             guard let thumbnail, !isInteracting, revision == requestedRevision, selectedItemID == itemID,
                   let index = selectedIndex else { return }
-            items[index].thumbnail = NSImage(thumbnail: thumbnail)
+            // Una sola assegnazione: `items` si pubblica una volta (ADR-016).
+            var item = items[index]
+            item.thumbnail = NSImage(thumbnail: thumbnail)
+            item.thumbnailJPEG = encoded
+            items[index] = item
             editorSignposter.emitEvent("Miniatura")
         }
     }
@@ -1173,6 +1309,7 @@ final class EditorModel: ObservableObject {
                 } else if self.document === document {
                     preservedSnapshot = Snapshot(edit: edit, preset: preset)
                     exportedSnapshot = preservedSnapshot
+                    persistentStateDidChange()
                 }
                 status = L10n.format("Esportato %@ · %@", url.lastPathComponent, preset.sizeDescription)
                 isExporting = false
@@ -1196,7 +1333,10 @@ final class EditorModel: ObservableObject {
         } else if let index = items.firstIndex(where: { $0.id == id }) {
             items[index].preservedSnapshot = snapshot
             items[index].exportedSnapshot = snapshot
+        } else {
+            return
         }
+        persistentStateDidChange()
     }
 
     /// La foto si può leggere per l'export: disponibile, oppure attiva con il documento in

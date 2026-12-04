@@ -1,5 +1,14 @@
 # Verifica della versione 0.1
 
+## Formato del progetto e model (#36) — 4 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1. Nessun cambiamento visibile: l'app non salva ancora progetti.
+
+- `swift test --enable-code-coverage`: **181 test superati** (151 SocialFrame, 30 SocialCore). Nuovi: `ProjectFileTests` (18: fixture v1 scritta a mano in `Tests/SocialFrameTests/Fixtures/v1.socialframe` confrontata con valori scritti nel test, andata e ritorno, chiavi dello schema, contenuto del pacchetto, chiavi sconosciute, campi mancanti, valori sconosciuti, versione futura e JSON corrotto con file intatto, migrazioni pure, preset per id e fuori catalogo, miniatura mancante o illeggibile, miniatura JPEG su bianco, segnalibro reale e date esatte, percorso relativo) e `ProjectModelTests` (15, modello, non XCUITest: andata e ritorno di un set con modifiche, valutazioni ed export; fotografia senza `stashActive`; foto attiva filtrata; `onPersistentChange` per import, comandi di modifica, ritaglio, Autolivella, annulla/ripristina, preset, valutazione, selezione, impostazioni, export e rimozione, e non per pan e slider in corso, gesto senza effetto, filtro, stato di vista, ritaglio annullato, espulsione e miniature). I gesti ripetono le sequenze delle viste chiamando il model.
+- La fixture si legge dai sorgenti (`#filePath`, `exclude` in `Package.swift`): come risorsa del target di test avrebbe cambiato il `Bundle.module` che `EditorShellTests` e `PhotoRatingTests` usano per le stringhe della libreria.
+- `./scripts/build-app.sh`: completato. Il bundle si avvia e resta aperto (processo attivo dopo 6 s, chiuso con `kill`); finestre non ispezionate (accesso assistivo non concesso), nessun collaudo dell'interfaccia: il passo non tocca le viste.
+- Non verificati: costo di `projectSnapshot()` con centinaia di foto (solo copie di valori, non misurato); segnalibri su volumi esterni e di rete; lettura di un pacchetto copiato su un altro Mac (risoluzione in #37).
+
 ## Copia facoltativa all'import (#32) — 3 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1.
