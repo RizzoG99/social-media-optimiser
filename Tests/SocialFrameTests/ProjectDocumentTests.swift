@@ -1,0 +1,327 @@
+import XCTest
+import AppKit
+import os
+import SocialCore
+@testable import SocialFrame
+
+/// Documento `SocialFrameProject` senza finestre (#43): lettura, scrittura e stato modificato
+/// con l'`NSDocument` reale. Test del documento e del model, non XCUITest: salvataggio
+/// automatico a tempo, Versioni e dialoghi si verificano solo sull'app reale.
+@MainActor
+final class ProjectDocumentTests: XCTestCase {
+    private var folder: URL!
+    private var documents: [SocialFrameProject] = []
+    private let type = SocialFrameProject.typeIdentifier
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("project-document-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        documents.forEach { $0.close() }
+        documents = []
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: - Strumenti
+
+    @discardableResult
+    private func sample(_ name: String) throws -> URL {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let url = folder.appendingPathComponent(name)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        return url
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Timed out waiting for asynchronous operation")
+    }
+
+    private func settled(_ model: EditorModel) async throws {
+        try await waitUntil { !model.isLoading && !model.isImporting && !model.isExporting }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    private func projectURL(_ name: String = "Progetto") -> URL {
+        folder.appendingPathComponent("Progetti", isDirectory: true).appendingPathComponent(name + ".socialframe")
+    }
+
+    /// Documento già salvato con nome in una cartella temporanea, prima di ogni modifica: il
+    /// salvataggio automatico scrive lì e mai in `~/Library/Autosave Information`.
+    private func makeDocument(at url: URL? = nil) async throws -> SocialFrameProject {
+        let url = url ?? projectURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let document = SocialFrameProject(model: EditorModel())
+        documents.append(document)
+        let error = await save(document, to: url, .saveAsOperation)
+        XCTAssertNil(error)
+        XCTAssertEqual(document.fileURL, url)
+        return document
+    }
+
+    /// Documento con due foto, alcune modifiche e una valutazione.
+    private func editedDocument() async throws -> SocialFrameProject {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open(try ["a.png", "b.png"].map { try sample($0) })
+        try await settled(model)
+        model.rotate()
+        model.setRating(.liked)
+        model.select(model.items[1].id)
+        try await settled(model)
+        model.setStraighten(3)
+        model.jpegQuality = 0.8
+        try await settled(model)
+        return document
+    }
+
+    private func save(_ document: SocialFrameProject, to url: URL, _ operation: NSDocument.SaveOperationType) async -> Error? {
+        await withCheckedContinuation { continuation in
+            document.save(to: url, ofType: type, for: operation) { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func reopen(_ url: URL) throws -> SocialFrameProject {
+        let document = try SocialFrameProject(contentsOf: url, ofType: type)
+        documents.append(document)
+        return document
+    }
+
+    /// Fotografia senza miniature (la miniatura della foto attiva si rifà dopo la decodifica).
+    private func comparable(_ snapshot: ProjectSnapshot) -> ProjectSnapshot {
+        var snapshot = snapshot
+        for index in snapshot.photos.indices { snapshot.photos[index].thumbnailJPEG = nil }
+        return snapshot
+    }
+
+    private func description(at url: URL) throws -> ProjectFile {
+        try ProjectFile.decode(Data(contentsOf: url.appendingPathComponent(ProjectFile.descriptionName)))
+    }
+
+    // MARK: - Andata e ritorno
+
+    func testSaveAndReopenRestoreTheProject() async throws {
+        let document = try await editedDocument()
+        XCTAssertTrue(document.isDocumentEdited)
+        let saved = document.model.projectSnapshot()
+        let url = try XCTUnwrap(document.fileURL)
+
+        let error = await save(document, to: url, .saveOperation)
+        XCTAssertNil(error)
+        XCTAssertFalse(document.isDocumentEdited, "Tutto salvato")
+
+        // Solo JSON e miniature; il percorso relativo parte dalla cartella del progetto, non
+        // dalla cartella temporanea della scrittura sicura.
+        let contents = try FileManager.default.contentsOfDirectory(atPath: url.path)
+        XCTAssertEqual(Set(contents), [ProjectFile.descriptionName, ProjectFile.thumbnailsName])
+        XCTAssertEqual(try description(at: url).photos.map(\.source.relativePath), ["../a.png", "../b.png"])
+
+        let reopened = try reopen(url)
+        XCTAssertFalse(reopened.isDocumentEdited, "Aprire un progetto non è una modifica")
+        XCTAssertEqual(comparable(reopened.model.projectSnapshot()), comparable(saved))
+        XCTAssertEqual(reopened.model.items.map(\.rating), [.liked, .none])
+        XCTAssertEqual(reopened.model.selectedItemID, saved.activePhotoID)
+        XCTAssertFalse(reopened.model.canUndo)
+        try await settled(reopened.model)
+        XCTAssertFalse(reopened.isDocumentEdited)
+    }
+
+    // MARK: - Errori
+
+    func testWriteErrorLeavesThePreviousPackageReadable() async throws {
+        let document = try await editedDocument()
+        let url = try XCTUnwrap(document.fileURL)
+        let first = await save(document, to: url, .saveOperation)
+        XCTAssertNil(first)
+        let before = try Data(contentsOf: url.appendingPathComponent(ProjectFile.descriptionName))
+
+        document.model.png = true
+        XCTAssertTrue(document.isDocumentEdited)
+        document.packageWriter = { package, target, original in
+            // Scrive in parte, poi fallisce: come un disco pieno.
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            try Data("{".utf8).write(to: target.appendingPathComponent(ProjectFile.descriptionName))
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        let error = await save(document, to: url, .saveOperation)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteOutOfSpace)
+        XCTAssertTrue(document.isDocumentEdited, "La modifica resta da salvare")
+        XCTAssertEqual(try Data(contentsOf: url.appendingPathComponent(ProjectFile.descriptionName)), before,
+                       "Il pacchetto precedente non si tocca")
+        XCTAssertFalse(try reopen(url).model.png)
+
+        document.packageWriter = SocialFrameProject.systemWriter
+        let retry = await save(document, to: url, .saveOperation)
+        XCTAssertNil(retry)
+        XCTAssertTrue(try reopen(url).model.png)
+    }
+
+    func testFutureVersionAndCorruptJSONAreRejectedWithoutTouchingTheFile() throws {
+        let cases: [(String, Data, ProjectFileError)] = [
+            ("futuro", Data(#"{"formatVersion": 2, "photos": []}"#.utf8), .newerVersion(2)),
+            ("corrotto", Data(#"{"formatVersion": 1, "photos": ["#.utf8), .damaged)
+        ]
+        for (name, json, expected) in cases {
+            let url = folder.appendingPathComponent(name + ".socialframe")
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let file = url.appendingPathComponent(ProjectFile.descriptionName)
+            try json.write(to: file)
+            let date = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+
+            XCTAssertThrowsError(try SocialFrameProject(contentsOf: url, ofType: type), name) { error in
+                XCTAssertEqual(error as? ProjectFileError, expected, name)
+                XCTAssertEqual(error.localizedDescription, expected.errorDescription, "Messaggio localizzato di #36")
+            }
+            XCTAssertEqual(try Data(contentsOf: file), json, name)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date, date, name)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path), [ProjectFile.descriptionName], name)
+        }
+    }
+
+    // MARK: - Fotografia in ogni percorso di scrittura
+
+    /// Una modifica arrivata mentre il pacchetto si scrive non entra in quella scrittura e resta
+    /// da salvare: il contatore di `NSDocument` lo sa, nessun booleano azzerato alla fine.
+    func testChangeDuringASlowWriteStaysUnsaved() async throws {
+        let document = try await makeDocument()
+        let url = try XCTUnwrap(document.fileURL)
+        document.model.jpegQuality = 0.8
+        XCTAssertTrue(document.isDocumentEdited)
+
+        let release = DispatchSemaphore(value: 0)
+        let writerThreads = OSAllocatedUnfairLock(initialState: [Bool]())
+        document.packageWriter = { package, target, original in
+            writerThreads.withLock { $0.append(Thread.isMainThread) }
+            release.wait()
+            try SocialFrameProject.systemWriter(package, target, original)
+        }
+        let saving = Task { await save(document, to: url, .saveOperation) }
+        // L'interfaccia è già sbloccata: il MainActor accetta modifiche durante la scrittura.
+        try await waitUntil { !writerThreads.withLock { $0 }.isEmpty }
+        document.model.png = true
+        release.signal()
+        let error = await saving.value
+        XCTAssertNil(error)
+        XCTAssertEqual(writerThreads.withLock { $0 }, [false], "Scrittura fuori dal main thread")
+
+        XCTAssertTrue(document.isDocumentEdited, "La modifica arrivata durante la scrittura resta da salvare")
+        XCTAssertEqual(try description(at: url).settings.jpegQuality, 0.8)
+        XCTAssertEqual(try description(at: url).settings.exportFormat, "jpeg", "Fotografia presa prima della modifica")
+
+        document.packageWriter = SocialFrameProject.systemWriter
+        let second = await save(document, to: url, .saveOperation)
+        XCTAssertNil(second)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(try description(at: url).settings.exportFormat, "png")
+    }
+
+    /// Salva con nome, salvataggio automatico e le scritture sincrone sul MainActor (Duplica e
+    /// versioni passano da `writeSafely` senza `save(to:)`) scrivono lo stato corrente, mai la
+    /// fotografia di un salvataggio precedente.
+    func testEveryWritePathUsesTheCurrentState() async throws {
+        let document = try await makeDocument()
+        document.model.jpegQuality = 0.7
+        let saved = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(saved)
+
+        // Scrittura sincrona come Duplica: niente `canAsynchronouslyWrite`, fotografia nuova.
+        document.model.gridOpacity = 0.3
+        let duplicate = folder.appendingPathComponent("Duplicato.socialframe")
+        try document.writeSafely(to: duplicate, ofType: type, for: .autosaveElsewhereOperation)
+        XCTAssertEqual(try description(at: duplicate).settings.gridOpacity, 0.3)
+        XCTAssertEqual(try description(at: duplicate).settings.jpegQuality, 0.7)
+
+        // Salva con nome in un'altra cartella: stato corrente e percorso relativo dalla nuova cartella.
+        document.model.open([try sample("c.png")])
+        try await settled(document.model)
+        document.model.showDestinationGuides = false
+        let other = folder.appendingPathComponent("Altrove", isDirectory: true).appendingPathComponent("Copia.socialframe")
+        try FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let savedAs = await save(document, to: other, .saveAsOperation)
+        XCTAssertNil(savedAs)
+        XCTAssertEqual(document.fileURL, other)
+        let written = try description(at: other)
+        XCTAssertFalse(written.settings.destinationGuides)
+        XCTAssertEqual(written.photos.map(\.source.relativePath), ["../c.png"])
+
+        // Salvataggio automatico sul posto.
+        document.model.gridOpacity = 0.9
+        let autosaved = await save(document, to: other, .autosaveInPlaceOperation)
+        XCTAssertNil(autosaved)
+        XCTAssertEqual(try description(at: other).settings.gridOpacity, 0.9)
+    }
+
+    /// Fuori dal main thread la scrittura usa solo la fotografia appena presa e la consuma:
+    /// senza, fallisce invece di riscrivere uno stato vecchio.
+    func testBackgroundWriteWithoutAFreshSnapshotFails() async throws {
+        let document = try await makeDocument()
+        document.model.jpegQuality = 0.65
+        let saved = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(saved)
+
+        let target = folder.appendingPathComponent("Fuori.socialframe")
+        let result = await Task.detached { [type] in
+            Result { try document.write(to: target, ofType: type, for: .saveToOperation, originalContentsURL: nil) }
+        }.value
+        XCTAssertThrowsError(try result.get())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    // MARK: - Registrazione del tipo
+
+    /// `Resources/Info.plist`, usato così com'è da `build-app.sh` e dal progetto Xcode, dichiara
+    /// il tipo esportato e la classe che `NSDocumentController` cerca per nome Objective-C. Che i
+    /// due bundle costruiti la trovino si controlla sui bundle (`docs/verifica.md`).
+    func testInfoPlistDeclaresTheProjectTypeAndDocumentClass() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let info = try XCTUnwrap(NSDictionary(contentsOf: root.appendingPathComponent("Resources/Info.plist")) as? [String: Any])
+
+        let documentTypes = try XCTUnwrap(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        let project = try XCTUnwrap(documentTypes.first { ($0["LSItemContentTypes"] as? [String]) == [type] })
+        XCTAssertEqual(project["CFBundleTypeRole"] as? String, "Editor")
+        XCTAssertEqual(project["LSTypeIsPackage"] as? Bool, true)
+        let className = try XCTUnwrap(project["NSDocumentClass"] as? String)
+        XCTAssertTrue(NSClassFromString(className) === SocialFrameProject.self, "Nome Objective-C esplicito della classe")
+
+        let exported = try XCTUnwrap(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+        let declaration = try XCTUnwrap(exported.first { $0["UTTypeIdentifier"] as? String == type })
+        XCTAssertTrue((declaration["UTTypeConformsTo"] as? [String] ?? []).contains("com.apple.package"))
+        let tags = try XCTUnwrap(declaration["UTTypeTagSpecification"] as? [String: Any])
+        XCTAssertEqual(tags["public.filename-extension"] as? [String], [ProjectFile.fileExtension])
+    }
+
+    // MARK: - Stato modificato
+
+    /// `updateChangeCount` arriva da una modifica salvabile, non dal pan in corso né dal filtro.
+    func testChangeCountFollowsPersistentChangesOnly() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        model.setZoom(2)
+        try await settled(model)
+        let saved = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(saved)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.filmstripFilter = .liked
+        model.filmstripFilter = .all
+        XCTAssertFalse(document.isDocumentEdited, "Il filtro non si salva")
+
+        model.beginInteraction(); model.checkpoint(); model.clearCloneStrokes()
+        let origin = model.edit
+        for step in 1...5 { model.pan(from: origin, translationX: 0.01 * Double(step), translationY: 0) }
+        XCTAssertNotEqual(model.edit, origin)
+        XCTAssertFalse(document.isDocumentEdited, "Pan in corso")
+        model.endInteraction()
+        XCTAssertTrue(document.isDocumentEdited, "Fine del gesto con un risultato diverso")
+    }
+}
