@@ -110,3 +110,11 @@ Questa matrice comprende scenari automatici e manuali. Lo stato di esecuzione è
 | T-48 | Selezione mista: file del Mac e file della scheda, prima senza spunta e poi con la spunta | Senza spunta import come oggi; Copia copia solo i file della scheda; ordine del set invariato. Nessuna domanda per una selezione solo sul Mac, per i file trascinati da Foto e per un volume di rete. |
 | T-49 | Interrompi copia a metà; poi ripetere la copia; poi espellere la scheda durante una copia | Nessun file temporaneo o parziale nella cartella; le copie complete restano e la ripetizione le riusa; espulsione: riepilogo dei file non copiati, le copie complete nel set. |
 | T-50 | Destinazione sulla scheda stessa; destinazione con spazio insufficiente (immagine disco piccola); file oltre 512 MB | Destinazione rifiutata con messaggio; spazio: nessuna copia e messaggio con i due valori; file troppo grande non copiato e indicato nel riepilogo. |
+
+## Progetti (F-18, ADR-022 in proposta)
+
+Gli altri scenari dei progetti (T-51…T-56, T-58) entrano con il documento e le finestre (#33). T-57 è oggi coperto dai test automatici del formato (`ProjectFileTests`, `ProjectModelTests`), non dall'app reale.
+
+| ID | Scenario | Risultato atteso |
+|---|---|---|
+| T-57 | Aprire la fixture v1, un progetto con `formatVersion` futuro, uno con preset non più nel catalogo, uno con `project.json` corrotto | v1 aperto e salvato nel formato corrente; futuro rifiutato con messaggio e file intatto; preset personalizzato con nota; corrotto: errore, file intatto. |
