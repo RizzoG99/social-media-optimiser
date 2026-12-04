@@ -3,7 +3,7 @@ import AppKit
 /// Provenienza dell'originale di una foto del set (F-16, ADR-020): volume, percorso relativo e
 /// identità del file. Serve a riconoscere la stessa scheda rimontata con un altro percorso e a
 /// non caricare un file diverso con lo stesso nome sotto le modifiche di un'altra foto.
-/// `Codable` perché i progetti (#33) dovranno salvarla.
+/// Il progetto la salva con chiavi proprie (`SourceRecord`, #36), mai con questo `Codable`.
 struct FileOrigin: Equatable, Codable, Sendable {
     /// Radice del volume al momento della lettura (`/Volumes/NOME`).
     var volumeURL: URL
