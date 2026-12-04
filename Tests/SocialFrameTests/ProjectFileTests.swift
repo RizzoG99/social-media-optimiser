@@ -316,13 +316,26 @@ final class ProjectFileTests: XCTestCase {
     func testCatalogDimensionChangeMarksThePhotoEdited() throws {
         var object = try fixtureJSON()
         var photos = try XCTUnwrap(object["photos"] as? [[String: Any]])
-        var exported = try XCTUnwrap(photos[1]["exported"] as? [String: Any])
-        exported["preset"] = ["id": "youtube-thumbnail", "platform": "youtube", "name": "Miniatura", "width": 1280, "height": 720]
-        photos[1]["exported"] = exported
+        // Progetto esportato quando la miniatura YouTube era 1280 × 720: tutti e tre i preset di allora.
+        let old: [String: Any] = ["id": "youtube-thumbnail", "platform": "youtube", "name": "Miniatura", "width": 1280, "height": 720]
+        photos[1]["preset"] = old
+        for key in ["preserved", "exported"] {
+            var snapshot = try XCTUnwrap(photos[1][key] as? [String: Any])
+            snapshot["preset"] = old
+            photos[1][key] = snapshot
+        }
         object["photos"] = photos
-        let photo = try ProjectPackage.read(try package(json: object)).snapshot.photos[1]
-        XCTAssertEqual(photo.exported?.preset, preset("youtube-thumbnail"))
-        XCTAssertEqual(PhotoStatus.of(current: photo.current, preserved: photo.preserved, exported: photo.exported), .exported)
+        let url = try package(json: object)
+        let photo = try ProjectPackage.read(url).snapshot.photos[1]
+        XCTAssertEqual(photo.current.preset, preset("youtube-thumbnail"), "La modifica usa il catalogo attuale")
+        XCTAssertEqual(photo.exported?.preset, Preset(id: "youtube-thumbnail", platform: .youtube, name: "Miniatura", width: 1280, height: 720),
+                       "Lo snapshot esportato resta com'era")
+        XCTAssertEqual(PhotoStatus.of(current: photo.current, preserved: photo.preserved, exported: photo.exported), .edited)
+
+        // Andata e ritorno stabile: le dimensioni di allora restano nel file.
+        let copy = folder.appendingPathComponent("storico.socialframe")
+        try ProjectPackage.write(try ProjectPackage.read(url).snapshot, to: copy)
+        XCTAssertEqual(try ProjectPackage.read(copy).snapshot.photos[1], photo)
     }
 
     // MARK: - Miniature
@@ -330,6 +343,10 @@ final class ProjectFileTests: XCTestCase {
     func testMissingOrUnreadableThumbnailGivesAPlaceholder() throws {
         let copy = try fixtureCopy()
         let thumbnail = copy.appendingPathComponent("Thumbnails/6F1C2A10-0000-4000-8000-000000000001.jpg")
+        let valid = try Data(contentsOf: thumbnail)
+        try valid.prefix(valid.count / 2).write(to: thumbnail)
+        XCTAssertNil(try ProjectPackage.read(copy).thumbnails[id1], "JPEG troncato: segnaposto, non righe grigie")
+
         try Data("non è un JPEG".utf8).write(to: thumbnail)
         var contents = try ProjectPackage.read(copy)
         XCTAssertNil(contents.thumbnails[id1])

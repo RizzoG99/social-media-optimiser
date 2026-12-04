@@ -509,6 +509,15 @@ extension PresetRecord {
                       name: name, width: width, height: height)
     }
 
+    /// Preset di uno snapshot preservato o esportato: con le dimensioni del catalogo il preset del
+    /// catalogo; con dimensioni diverse (specifiche aggiornate dopo il salvataggio) il formato
+    /// com'era, così lo snapshot non coincide più e la foto risulta modificata.
+    var recordedPreset: Preset {
+        let current = preset
+        guard current.id == id, width > 0, height > 0, current.width != width || current.height != height else { return current }
+        return Preset(id: id, platform: current.platform, name: name.isEmpty ? current.name : name, width: width, height: height)
+    }
+
     static func name(of platform: Platform) -> String {
         switch platform {
         case .instagram: return "instagram"
@@ -542,7 +551,7 @@ extension SnapshotRecord {
         preset = PresetRecord(snapshot.preset); edit = EditRecord(snapshot.edit)
     }
 
-    var snapshot: EditorSnapshot { EditorSnapshot(edit: edit.editState, preset: preset.preset) }
+    var snapshot: EditorSnapshot { EditorSnapshot(edit: edit.editState, preset: preset.recordedPreset) }
 }
 
 extension SettingsRecord {
@@ -715,10 +724,15 @@ enum ProjectThumbnail {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
-    /// Miniatura leggibile, altrimenti `nil` (segnaposto).
+    /// Miniatura JPEG leggibile per intero, altrimenti `nil` (segnaposto). Un file troncato non ha
+    /// il marcatore di fine immagine (FF D9): ImageIO lo decodificherebbe con righe grigie.
+    /// Decodificata subito, fuori dal MainActor: la pellicola non la decodifica al primo disegno.
     static func decode(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        let tail = Array(data.suffix(64))
+        guard tail.indices.dropLast().contains(where: { tail[$0] == 0xFF && tail[$0 + 1] == 0xD9 }),
+              let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 }
 
