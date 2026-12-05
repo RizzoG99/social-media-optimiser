@@ -15,4 +15,18 @@
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHumanReadableCopyright</key><string>SocialFrame contributors</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Progetto SocialFrame</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSTypeIsPackage</key><true/>
+<key>LSItemContentTypes</key><array><string>it.socialframe.project</string></array>
+<key>NSDocumentClass</key><string>SocialFrameProject</string>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>it.socialframe.project</string>
+<key>UTTypeDescription</key><string>Progetto SocialFrame</string>
+<key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>socialframe</string></array></dict>
+</dict></array>
 </dict></plist>
