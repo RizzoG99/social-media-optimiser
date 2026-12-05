@@ -189,7 +189,7 @@ final class ImportCopyModelTests: XCTestCase {
         model.open(originals)
         XCTAssertTrue(model.showExternalImport)
         XCTAssertTrue(model.copyBeforeImport, "The checkbox starts checked")
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
 
         XCTAssertEqual(try files(in: mac), ["a.png", "b.png"])
@@ -204,7 +204,7 @@ final class ImportCopyModelTests: XCTestCase {
         let model = makeModel()
         model.open([original])
         model.copyBeforeImport = false
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertEqual(model.items.map(\.url), [original])
         XCTAssertEqual(try files(in: mac), [])
@@ -228,7 +228,7 @@ final class ImportCopyModelTests: XCTestCase {
         let model = makeModel()
         model.open([external, local])
         XCTAssertTrue(model.showExternalImport)
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertEqual(try files(in: mac), ["a.png"])
         XCTAssertEqual(Set(model.items.map { $0.url.standardizedFileURL }),
@@ -241,7 +241,7 @@ final class ImportCopyModelTests: XCTestCase {
         try sample("b.png", width: 60, in: mac)
         let model = makeModel()
         model.open([same, different])
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertEqual(copier.copies, 1)
         XCTAssertEqual(try files(in: mac), ["a.png", "b-2.png", "b.png"])
@@ -252,7 +252,7 @@ final class ImportCopyModelTests: XCTestCase {
         let original = try sample("a.png")
         let model = makeModel(pick: card)
         model.open([original])
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertTrue(model.items.isEmpty)
         XCTAssertNotNil(model.errorMessage)
@@ -263,7 +263,7 @@ final class ImportCopyModelTests: XCTestCase {
         capacity = 10
         let model = makeModel()
         model.open([try sample("a.png")])
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertTrue(model.items.isEmpty)
         XCTAssertNotNil(model.errorMessage)
@@ -273,7 +273,7 @@ final class ImportCopyModelTests: XCTestCase {
     func testCancellingTheFolderPanelImportsNothing() async throws {
         let model = makeModel(pick: .some(nil))
         model.open([try sample("a.png")])
-        choose(model, .replace)
+        choose(model, .append)
         try await settled(model)
         XCTAssertTrue(model.items.isEmpty)
         XCTAssertTrue(model.pendingImportURLs.isEmpty)
@@ -285,7 +285,7 @@ final class ImportCopyModelTests: XCTestCase {
         copier.slow(.milliseconds(150))
         let model = makeModel()
         model.open(originals)
-        choose(model, .replace)
+        choose(model, .append)
         try await waitUntil { copier.copies >= 1 }
         XCTAssertTrue(model.isCopying)
         model.open([try sample("late.png")])
@@ -314,17 +314,74 @@ final class ImportCopyModelTests: XCTestCase {
         XCTAssertEqual(try files(in: mac), ["a.png"])
     }
 
-    func testReplacingEditedSetConfirmsBeforeCopying() async throws {
-        let model = makeModel()
-        model.open([try sample("l.png", in: root)]); try await settled(model)
-        model.rotate()
-        model.open([try sample("a.png")])
-        choose(model, .replace)
-        XCTAssertTrue(model.showReplacementConfirmation)
-        XCTAssertEqual(copier.copies, 0, "Nothing is copied before the confirmation")
-        model.discardAndOpenPendingImage()
-        try await settled(model)
-        XCTAssertEqual(model.items.map(\.url.lastPathComponent), ["a.png"])
+    /// Nuovo progetto con la spunta: il progetto di partenza non copia né cambia; la cartella si
+    /// chiede e la copia avviene nel nuovo progetto (ADR-022).
+    func testNewProjectWithCopyCopiesInTheNewProjectAndLeavesTheStartIntact() async throws {
+        let start = makeModel()
+        start.open([try sample("l.png", in: root)]); try await settled(start)
+        start.rotate()
+        let snapshot = start.projectSnapshot()
+        var request: (urls: [URL], copy: Bool)?
+        start.onNewProject = { request = ($0, $1) }
+        let external = try sample("a.png")
+        start.open([external])
+        XCTAssertTrue(start.showExternalImport)
+        choose(start, .newProject)
+        try await settled(start)
+        XCTAssertEqual(copier.copies, 0, "The starting project copies nothing")
+        XCTAssertEqual(start.projectSnapshot(), snapshot)
+        XCTAssertTrue(start.pendingImportURLs.isEmpty)
+        let (urls, copy) = try XCTUnwrap(request)
+        XCTAssertEqual(urls, [external])
+        XCTAssertTrue(copy)
+
+        let created = makeModel()
+        created.importIntoNewProject(urls, copy: copy)
+        try await settled(created)
+        XCTAssertEqual(created.items.map(\.url.lastPathComponent), ["a.png"])
         XCTAssertEqual(try files(in: mac), ["a.png"])
+        XCTAssertEqual(created.items[0].url.standardizedFileURL, mac.appendingPathComponent("a.png").standardizedFileURL)
+    }
+
+    func testNewProjectWithoutCopyImportsInPlace() async throws {
+        let start = makeModel()
+        start.open([try sample("l.png", in: root)]); try await settled(start)
+        var request: (urls: [URL], copy: Bool)?
+        start.onNewProject = { request = ($0, $1) }
+        let external = try sample("a.png")
+        start.open([external])
+        start.copyBeforeImport = false
+        choose(start, .newProject)
+        let (urls, copy) = try XCTUnwrap(request)
+        XCTAssertFalse(copy)
+        let created = makeModel()
+        created.importIntoNewProject(urls, copy: copy)
+        try await settled(created)
+        XCTAssertEqual(created.items.map(\.url), [external])
+        XCTAssertEqual(try files(in: mac), [])
+        XCTAssertEqual(start.items.count, 1)
+    }
+
+    func testCopyCancelledOrInterruptedInTheNewProjectNeverTouchesTheStart() async throws {
+        let start = makeModel()
+        start.open([try sample("l.png", in: root)]); try await settled(start)
+        let snapshot = start.projectSnapshot()
+        let originals = try (1...4).map { try sample("p\($0).png") }
+
+        let cancelled = makeModel(pick: .some(nil))
+        cancelled.importIntoNewProject(originals, copy: true)
+        try await settled(cancelled)
+        XCTAssertTrue(cancelled.items.isEmpty)
+        XCTAssertEqual(try files(in: mac), [])
+
+        copier.slow(.milliseconds(150))
+        let interrupted = makeModel()
+        interrupted.importIntoNewProject(originals, copy: true)
+        try await waitUntil { copier.copies >= 1 }
+        interrupted.cancelCopy()
+        try await settled(interrupted)
+        XCTAssertLessThan(interrupted.items.count, 4)
+        XCTAssertEqual(start.projectSnapshot(), snapshot, "The starting project is unchanged")
+        XCTAssertEqual(start.items.count, 1)
     }
 }

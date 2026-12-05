@@ -83,16 +83,17 @@ final class PhotoSetModelTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.url.lastPathComponent), ["2.png", "10.png"], "Finder order, top level only")
     }
 
-    func testReplacingTheSetAndUnreadableFilesInABatch() async throws {
-        let (model, _) = try await loadedSet(["a.png", "b.png"])
-        let replacement = try sample("c.png")
+    func testAddingToTheProjectSkipsAndReportsUnreadableFilesInABatch() async throws {
+        let (model, urls) = try await loadedSet(["a.png", "b.png"])
+        let added = try sample("c.png")
         let broken = folder.appendingPathComponent("broken.png")
         try Data("broken".utf8).write(to: broken)
-        model.open([broken, replacement])
-        model.replaceSetWithPendingImport()
+        model.open([broken, added])
+        XCTAssertTrue(model.showImportChoice)
+        model.addPendingImport()
         try await settled(model)
-        XCTAssertEqual(model.items.map(\.url), [replacement])
-        XCTAssertEqual(model.sourceURL, replacement)
+        XCTAssertEqual(model.items.map(\.url), urls + [added])
+        XCTAssertEqual(model.sourceURL, added, "The first photo added becomes the active one")
         XCTAssertNotNil(model.errorMessage, "Skipped files are reported")
     }
 
@@ -162,12 +163,10 @@ final class PhotoSetModelTests: XCTestCase {
         XCTAssertEqual(status(), .unedited)
         model.rotate()
         XCTAssertEqual(status(), .edited)
-        XCTAssertTrue(model.hasUnexportedItems)
         let output = folder.appendingPathComponent("out.jpg")
         model.export(to: output)
         try await settled(model)
         XCTAssertEqual(status(), .exported)
-        XCTAssertFalse(model.hasUnexportedItems)
         model.select(model.items[1].id)
         try await settled(model)
         XCTAssertEqual(status(), .exported, "Status survives switching photo")
@@ -248,7 +247,6 @@ final class PhotoSetModelTests: XCTestCase {
         let second = try ImageDocument(url: output.appendingPathComponent("b-\(wide.id).jpg"))
         XCTAssertEqual([second.pixelWidth, second.pixelHeight], [wide.width, wide.height])
         XCTAssertTrue(model.items.allSatisfy { model.photoStatus(of: $0) == .exported })
-        XCTAssertFalse(model.hasUnexportedItems)
         for url in urls { XCTAssertNoThrow(try ImageDocument(url: url)) }
 
         model.exportAll(to: output)

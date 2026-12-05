@@ -22,10 +22,12 @@ final class UXRegressionTests: XCTestCase {
         XCTFail("Timed out waiting for asynchronous operation")
     }
 
-    func testReplacingDirtyPhotoCanBeCancelledAndFailedReplacementPreservesUndo() async throws {
+    func testImportChoiceCancelOrNewProjectLeavesTheProjectIntact() async throws {
         let url = try sample()
         defer { try? FileManager.default.removeItem(at: url) }
         let model = EditorModel()
+        var requested: [([URL], Bool)] = []
+        model.onNewProject = { requested.append(($0, $1)) }
         model.open(url)
         try await waitUntil { !model.isLoading }
         XCTAssertFalse(model.hasUnexportedChanges)
@@ -37,22 +39,22 @@ final class UXRegressionTests: XCTestCase {
         XCTAssertEqual(model.pendingImportURLs, [missing])
         XCTAssertTrue(model.showImportChoice)
         XCTAssertFalse(model.isLoading)
-        model.cancelReplacement()
+        model.cancelPendingImport()
         XCTAssertTrue(model.pendingImportURLs.isEmpty)
         XCTAssertEqual(model.edit, edited)
         XCTAssertTrue(model.document === originalDocument)
         model.open(missing)
-        model.replaceSetWithPendingImport()
-        XCTAssertTrue(model.showReplacementConfirmation, "Replacing a set with unexported edits needs confirmation")
-        model.discardAndOpenPendingImage()
-        try await waitUntil { !model.isLoading && !model.isImporting }
-        XCTAssertNotNil(model.errorMessage)
-        XCTAssertEqual(model.items.count, 1, "A failed replacement keeps the previous set")
+        model.newProjectWithPendingImport()
+        XCTAssertEqual(requested.map(\.0), [[missing]], "Nuovo progetto riceve le foto scelte")
+        XCTAssertEqual(requested.map(\.1), [false])
+        XCTAssertFalse(model.showImportChoice)
+        XCTAssertTrue(model.pendingImportURLs.isEmpty)
+        XCTAssertEqual(model.items.count, 1, "Il progetto di partenza resta com'era")
         XCTAssertTrue(model.document === originalDocument)
         XCTAssertEqual(model.edit, edited)
         XCTAssertTrue(model.hasUnexportedChanges)
         model.undo()
-        XCTAssertEqual(model.edit, EditState())
+        XCTAssertEqual(model.edit, EditState(), "La cronologia resta")
         XCTAssertFalse(model.hasUnexportedChanges)
     }
 
@@ -76,13 +78,6 @@ final class UXRegressionTests: XCTestCase {
         model.export(to: output)
         try await waitUntil { !model.isExporting }
         XCTAssertFalse(model.hasUnexportedChanges)
-        model.open(source)
-        XCTAssertTrue(model.showImportChoice)
-        model.replaceSetWithPendingImport()
-        XCTAssertFalse(model.showReplacementConfirmation, "Exported photos are replaced without confirmation")
-        try await waitUntil { !model.isLoading && !model.isImporting }
-        XCTAssertEqual(model.edit, EditState())
-        XCTAssertFalse(model.canUndo)
     }
 
     func testPreciseAdjustmentsClearStampsOnlyForRealChangesAndUndoRestoresThem() {
@@ -134,15 +129,12 @@ final class UXRegressionTests: XCTestCase {
         XCTAssertEqual(Preset.all.first { $0.id == "linkedin-profile" }!.specificationStatus, .officialRequirement)
     }
 
-    func testImportBlocksEditingUntilReplacementFinishes() async throws {
-        let first = try sample(), second = try sample()
-        defer { try? FileManager.default.removeItem(at: first); try? FileManager.default.removeItem(at: second) }
+    /// Il primo import in un progetto vuoto blocca le modifiche finché la foto non è aperta.
+    func testFirstImportBlocksEditingUntilThePhotoIsOpen() async throws {
+        let second = try sample()
+        defer { try? FileManager.default.removeItem(at: second) }
         let model = EditorModel()
-        model.open(first)
-        try await waitUntil { !model.isLoading }
-        model.rotate()
         model.open(second)
-        model.discardAndOpenPendingImage()
         XCTAssertTrue(model.isLoading)
         let before = model.edit, previousPreset = model.preset
         XCTAssertFalse(model.canUndo)
@@ -183,11 +175,15 @@ final class UXRegressionTests: XCTestCase {
         try await waitUntil { !model.isLoading }
         let generation = model.documentGeneration
         model.addClone(source: .zero, target: .init(x: 0.5, y: 0.5), radius: 0.01)
-        model.open(url)
-        model.discardAndOpenPendingImage()
+        let other = try sample()
+        defer { try? FileManager.default.removeItem(at: other) }
+        model.open(other)
+        model.addPendingImport()
+        try await waitUntil { !model.isLoading && !model.isImporting }
+        model.select(model.items[0].id)
         try await waitUntil { !model.isLoading }
-        XCTAssertGreaterThan(model.documentGeneration, generation)
-        XCTAssertEqual(model.edit, EditState())
+        XCTAssertGreaterThan(model.documentGeneration, generation + 1)
+        XCTAssertEqual(model.edit.cloneStrokes.count, 1, "Tornando alla foto si ritrova la sua modifica")
         XCTAssertEqual(model.sourceURL, url)
     }
 }
