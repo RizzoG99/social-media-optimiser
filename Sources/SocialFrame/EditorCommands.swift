@@ -42,39 +42,70 @@ final class EditorMenuState: ObservableObject {
 
 /// Ogni comando della toolbar esiste anche nella barra dei menu, perché la
 /// toolbar si può personalizzare o nascondere. Le condizioni di disabilitazione
-/// coincidono con quelle dei controlli della finestra.
+/// coincidono con quelle dei controlli della finestra. Con più progetti aperti i comandi
+/// agiscono sul progetto della finestra principale (`ActiveProject`, #37); senza progetto
+/// davanti i comandi di progetto sono disattivati, mentre Nuovo progetto e Apri… funzionano
+/// anche senza finestre.
 struct EditorCommands: Commands {
-    let model: EditorModel
-    @ObservedObject var menu: EditorMenuState
-    @ObservedObject var viewState: EditorViewState
+    @ObservedObject var active: ActiveProject
     @AppStorage("filmstripVisible") private var filmstripVisible = true
 
-    private var state: EditorMenuState.Values { menu.values }
-    private var editingDisabled: Bool { !state.hasDocument || state.isLoading }
+    private var model: EditorModel { active.model }
+    private var viewState: EditorViewState { active.viewState }
+    private var noProject: Bool { active.project == nil }
+    private var state: EditorMenuState.Values { active.menu.values }
+    private var editingDisabled: Bool { noProject || !state.hasDocument || state.isLoading }
     /// Mostra originale sospende le modifiche: restano attivi strumenti, foto e formato, che
     /// lo chiudono.
     private var changesDisabled: Bool { editingDisabled || viewState.showsOriginal }
     /// L'originale è sempre adattato alla finestra.
     private var viewZoomDisabled: Bool { changesDisabled || viewState.tool == .crop }
 
+    private func documentButton(_ title: LocalizedStringKey, _ command: DocumentCommands.Command) -> some View {
+        Button(title) { active.perform(command) }
+            .disabled(!active.documentCommands.isEnabled(command))
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button(action: model.chooseImage) { Label("Apri immagini…", systemImage: "photo.on.rectangle") }
+            Button("Nuovo progetto") { NSDocumentController.shared.newDocument(nil) }
+                .keyboardShortcut("n")
+            Button("Apri…") { ProjectOpener.showOpenPanel(for: active.project) }
                 .keyboardShortcut("o")
+        }
+        // Con il ciclo di vita SwiftUI AppKit non inserisce le voci dei documenti: si inviano
+        // al progetto attivo i comandi di `NSDocument`, abilitati come li abilita AppKit.
+        CommandGroup(replacing: .saveItem) {
+            Button("Chiudi") { NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil) }
+                .keyboardShortcut("w")
+            documentButton("Salva…", .save)
+                .keyboardShortcut("s")
+            documentButton("Duplica", .duplicate)
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            documentButton("Salva con nome…", .saveAs)
+                .keyboardShortcut("s", modifiers: [.command, .shift, .option])
+            documentButton("Rinomina…", .rename)
+            documentButton("Sposta in…", .move)
+            Menu("Ripristina a") {
+                documentButton("Ultimo salvataggio", .revert)
+                Divider()
+                documentButton("Sfoglia tutte le versioni…", .browseVersions)
+            }
+            .disabled(!active.documentCommands.isEnabled(.revert) && !active.documentCommands.isEnabled(.browseVersions))
         }
         CommandGroup(replacing: .undoRedo) {
             Button(action: model.undo) { Label("Annulla modifica", systemImage: "arrow.uturn.backward") }
-                .keyboardShortcut("z").disabled(!state.canUndo || viewState.showsOriginal)
+                .keyboardShortcut("z").disabled(noProject || !state.canUndo || viewState.showsOriginal)
             Button(action: model.redo) { Label("Ripristina", systemImage: "arrow.uturn.forward") }
-                .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!state.canRedo || viewState.showsOriginal)
+                .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(noProject || !state.canRedo || viewState.showsOriginal)
         }
         CommandGroup(replacing: .importExport) {
             Button(action: model.export) { Label("Esporta…", systemImage: "square.and.arrow.up") }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(!state.hasDocument || state.isExporting || state.isLoading)
+                .disabled(noProject || !state.hasDocument || state.isExporting || state.isLoading)
             Button { model.exportAll() } label: { Label("Esporta tutto…", systemImage: "square.and.arrow.up.on.square") }
                 .keyboardShortcut("e", modifiers: [.command, .shift, .option])
-                .disabled(!state.canExportAll)
+                .disabled(noProject || !state.canExportAll)
         }
         SidebarCommands()
         // `InspectorCommands` mostra "Inspector Hide" in italiano: comando proprio
@@ -84,13 +115,15 @@ struct EditorCommands: Commands {
                 viewState.inspectorVisible.toggle()
             }
             .keyboardShortcut("i", modifiers: [.command, .control])
+            .disabled(noProject)
+            // Preferenza dell'app, non del progetto (decisione del 3 dicembre 2026).
             Button(filmstripVisible ? L10n.text("Nascondi pellicola") : L10n.text("Mostra pellicola")) {
                 filmstripVisible.toggle()
             }
         }
         CommandGroup(before: .toolbar) {
             // ⇧⌘O: libera, e non scatta mentre si scrive nei campi dell'inspector (#15).
-            Toggle(L10n.text("Mostra originale"), isOn: $viewState.showsOriginal)
+            Toggle(L10n.text("Mostra originale"), isOn: Binding(get: { viewState.showsOriginal }, set: { viewState.showsOriginal = $0 }))
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(editingDisabled)
             Divider()
@@ -107,9 +140,11 @@ struct EditorCommands: Commands {
             Picker("Pellicola", selection: Binding(get: { state.filmstripFilter }, set: { model.filmstripFilter = $0 })) {
                 ForEach(FilmstripFilter.allCases) { filter in Text(filter.title).tag(filter) }
             }
+            .disabled(noProject)
             Picker("Griglia del ritaglio", selection: Binding(get: { state.gridStyle }, set: { model.gridStyle = $0 })) {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
+            .disabled(noProject)
             Divider()
         }
         CommandMenu("Immagine") {
@@ -129,26 +164,26 @@ struct EditorCommands: Commands {
             // ⌘← / ⌘→: le frecce semplici spostano l'inquadratura nel canvas.
             Button("Foto precedente", action: model.selectPrevious)
                 .keyboardShortcut(.leftArrow, modifiers: .command)
-                .disabled(!state.canSelectPrevious)
+                .disabled(noProject || !state.canSelectPrevious)
             Button("Foto successiva", action: model.selectNext)
                 .keyboardShortcut(.rightArrow, modifiers: .command)
-                .disabled(!state.canSelectNext)
+                .disabled(noProject || !state.canSelectNext)
             Divider()
             // Tasti di Lightroom Classic senza modificatori (#16, ADR-018). Una voce di menu con
             // un tasto semplice scatta solo se nessuna vista lo usa: nei campi di testo si scrive.
             Button("Mi piace") { model.setRating(.liked) }
-                .keyboardShortcut("p", modifiers: []).disabled(!state.canRate)
+                .keyboardShortcut("p", modifiers: []).disabled(noProject || !state.canRate)
             Button("Non mi piace") { model.setRating(.rejected) }
-                .keyboardShortcut("x", modifiers: []).disabled(!state.canRate)
+                .keyboardShortcut("x", modifiers: []).disabled(noProject || !state.canRate)
             Button("Togli valutazione") { model.setRating(.none) }
-                .keyboardShortcut("u", modifiers: []).disabled(!state.canRate || state.rating == PhotoRating.none)
+                .keyboardShortcut("u", modifiers: []).disabled(noProject || !state.canRate || state.rating == PhotoRating.none)
             Button("Mi piace e vai alla successiva") { model.setRating(.liked, advance: true) }
-                .keyboardShortcut("p", modifiers: .shift).disabled(!state.canRate)
+                .keyboardShortcut("p", modifiers: .shift).disabled(noProject || !state.canRate)
             Button("Non mi piace e vai alla successiva") { model.setRating(.rejected, advance: true) }
-                .keyboardShortcut("x", modifiers: .shift).disabled(!state.canRate)
+                .keyboardShortcut("x", modifiers: .shift).disabled(noProject || !state.canRate)
             Divider()
             Button("Rimuovi dal set") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
-                .disabled(!state.hasSelection || state.isExporting)
+                .disabled(noProject || !state.hasSelection || state.isExporting)
         }
     }
 }

@@ -55,6 +55,14 @@ struct ProjectContents: @unchecked Sendable {
     var snapshot: ProjectSnapshot
     /// Solo le miniature leggibili; le altre foto mostrano il segnaposto.
     var thumbnails: [UUID: CGImage] = [:]
+    /// Percorsi salvati di ogni originale, per la ricerca alla riapertura (#37).
+    var locations: [UUID: PhotoLocations] = [:]
+}
+
+/// Percorsi assoluto e relativo (risolto dalla cartella del progetto) salvati per un originale.
+struct PhotoLocations: Equatable, Sendable {
+    var absolute: URL?
+    var relative: URL?
 }
 
 // MARK: - Errori
@@ -145,7 +153,7 @@ struct CloneRecord: Equatable {
 }
 
 /// Riferimento all'originale: segnalibro, percorsi e identità di F-16. Qui solo creazione e
-/// codifica; la risoluzione alla riapertura è #37.
+/// codifica; la ricerca alla riapertura è `OriginalResolver` (#37).
 struct SourceRecord: Equatable {
     /// Segnalibro normale (non security-scoped) con nome e UUID del volume, dimensione e data.
     var bookmark: Data?
@@ -643,14 +651,20 @@ extension SourceRecord {
         return (ups + target[common...]).joined(separator: "/")
     }
 
-    /// URL dell'originale senza risolvere il segnalibro (#37): percorso assoluto, altrimenti
-    /// relativo alla cartella del progetto.
+    /// URL dell'originale senza risolvere il segnalibro: percorso assoluto, altrimenti relativo
+    /// alla cartella del progetto. La ricerca alla riapertura (`OriginalResolver`) prova anche
+    /// segnalibro e percorso relativo.
     func fileURL(projectURL: URL?) -> URL? {
-        if let absolutePath, absolutePath.hasPrefix("/") { return URL(fileURLWithPath: absolutePath) }
-        if let relativePath, let projectURL {
-            return URL(fileURLWithPath: relativePath, relativeTo: projectURL.deletingLastPathComponent()).standardizedFileURL
+        locations(projectURL: projectURL).absolute ?? locations(projectURL: projectURL).relative
+    }
+
+    func locations(projectURL: URL?) -> PhotoLocations {
+        var result = PhotoLocations()
+        if let absolutePath, absolutePath.hasPrefix("/") { result.absolute = URL(fileURLWithPath: absolutePath) }
+        if let relativePath, !relativePath.hasPrefix("/"), let projectURL {
+            result.relative = URL(fileURLWithPath: relativePath, relativeTo: projectURL.deletingLastPathComponent()).standardizedFileURL
         }
-        return nil
+        return result
     }
 
     /// Identità di F-16 salvata, se c'è il volume.
@@ -679,12 +693,17 @@ extension ProjectFile {
 
     /// Fotografia da restituire al model. Le foto senza alcun percorso si scartano; un id
     /// ripetuto ne riceve uno nuovo; la foto attiva assente diventa la prima.
-    func snapshot(projectURL: URL?) -> ProjectSnapshot {
+    func snapshot(projectURL: URL?) -> ProjectSnapshot { contents(projectURL: projectURL).snapshot }
+
+    /// Fotografia e percorsi salvati di ogni foto, per id (dopo il rinnovo degli id ripetuti).
+    func contents(projectURL: URL?) -> (snapshot: ProjectSnapshot, locations: [UUID: PhotoLocations]) {
         var seen = Set<UUID>()
+        var locations: [UUID: PhotoLocations] = [:]
         let photos: [PhotoSnapshot] = self.photos.compactMap { record in
             guard let url = record.source.fileURL(projectURL: projectURL) else { return nil }
             let id = seen.insert(record.id).inserted ? record.id : UUID()
             seen.insert(id)
+            locations[id] = record.source.locations(projectURL: projectURL)
             let current = EditorSnapshot(edit: record.edit.editState, preset: record.preset.preset)
             return PhotoSnapshot(id: id, url: url, origin: record.source.origin, bookmark: record.source.bookmark,
                                  current: current,
@@ -693,7 +712,7 @@ extension ProjectFile {
                                  thumbnailJPEG: nil)
         }
         let active = activePhotoID.flatMap { id in photos.first { $0.id == id }?.id } ?? photos.first?.id
-        return ProjectSnapshot(activePhotoID: active, settings: settings.settings, photos: photos)
+        return (ProjectSnapshot(activePhotoID: active, settings: settings.settings, photos: photos), locations)
     }
 }
 
@@ -764,7 +783,8 @@ enum ProjectPackage {
         guard wrapper.isDirectory, let data = wrapper.fileWrappers?[ProjectFile.descriptionName]?.regularFileContents else {
             throw ProjectFileError.damaged
         }
-        var snapshot = try ProjectFile.decode(data, migrationSteps: migrationSteps).snapshot(projectURL: projectURL)
+        let decoded = try ProjectFile.decode(data, migrationSteps: migrationSteps).contents(projectURL: projectURL)
+        var snapshot = decoded.snapshot
         var files: [UUID: Data] = [:]
         for (name, child) in wrapper.fileWrappers?[ProjectFile.thumbnailsName]?.fileWrappers ?? [:] {
             guard name.lowercased().hasSuffix(".jpg"), let id = UUID(uuidString: String(name.dropLast(4))),
@@ -778,7 +798,7 @@ enum ProjectPackage {
             snapshot.photos[index].thumbnailJPEG = data
             images[id] = image
         }
-        return ProjectContents(snapshot: snapshot, thumbnails: images)
+        return ProjectContents(snapshot: snapshot, thumbnails: images, locations: decoded.locations)
     }
 
     static func write(_ snapshot: ProjectSnapshot, to url: URL, writer: String = ProjectFile.currentWriter) throws {

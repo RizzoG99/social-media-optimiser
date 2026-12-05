@@ -30,8 +30,6 @@ final class ModelSlice<Values: Equatable>: ObservableObject {
 /// Ciò che decide finestra, toolbar, sidebar e dialoghi. Nessun valore cambia durante un
 /// trascinamento: la radice non ricostruisce toolbar e layout della finestra a ogni evento.
 struct ShellValues: Equatable {
-    var title: String
-    var subtitle: String
     var presetID: String
     var platform: Platform
     var hasDocument: Bool
@@ -43,11 +41,6 @@ struct ShellValues: Equatable {
     /// Foglio d'import da un disco esterno con la spunta di copia (F-17).
     var showExternalImport: Bool
     var copyBeforeImport: Bool
-    var showReplacementConfirmation: Bool
-    /// Foto modificate non disponibili, citate dalla conferma di sostituzione (F-16).
-    var unavailableProtectedCount: Int
-    /// "Esporta e apri…" ha foto protette leggibili da esportare (F-16).
-    var canExportBeforeReplacing: Bool
     var showRemovalConfirmation: Bool
     var showExportConflicts: Bool
     var exportConflictCount: Int
@@ -56,8 +49,6 @@ struct ShellValues: Equatable {
     var canRate: Bool
 
     @MainActor init(_ model: EditorModel) {
-        title = model.windowTitle
-        subtitle = model.preset.windowSubtitle
         presetID = model.preset.id
         platform = model.preset.platform
         hasDocument = model.document != nil
@@ -68,9 +59,6 @@ struct ShellValues: Equatable {
         showImportChoice = model.showImportChoice
         showExternalImport = model.showExternalImport
         copyBeforeImport = model.copyBeforeImport
-        showReplacementConfirmation = model.showReplacementConfirmation
-        unavailableProtectedCount = model.unavailableProtectedCount
-        canExportBeforeReplacing = model.canExportBeforeReplacing
         showRemovalConfirmation = model.showRemovalConfirmation
         showExportConflicts = model.showExportConflicts
         exportConflictCount = model.pendingExportAll?.conflictCount ?? 0

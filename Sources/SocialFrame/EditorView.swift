@@ -43,8 +43,6 @@ struct EditorView: View {
                 EditorStatusBar(model: model, viewState: viewState)
             }
             .frame(minWidth: 460)
-            .navigationTitle(state.title)
-            .navigationSubtitle(state.subtitle)
             .inspector(isPresented: $viewState.inspectorVisible) {
                 EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool,
                                 locked: viewState.showsOriginal)
@@ -52,36 +50,26 @@ struct EditorView: View {
             }
         }
         .toolbar { toolbarContent }
+        // Instradamento unico (#37): un progetto trascinato si apre nella sua finestra, le foto
+        // vengono in questo progetto.
         .dropDestination(for: URL.self) { urls, _ in
             guard !urls.isEmpty else { return false }
-            model.open(urls); return true
+            model.route(urls); return true
         }
         .alert("Impossibile completare l’operazione", isPresented: Binding(get: { state.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(state.errorMessage ?? "") }
-        .confirmationDialog("Aggiungere le foto al set aperto?", isPresented: model.binding(\.showImportChoice), titleVisibility: .visible) {
-            Button("Aggiungi al set", action: model.addPendingImport)
-            Button("Sostituisci il set", action: model.replaceSetWithPendingImport)
-            Button("Annulla", role: .cancel, action: model.cancelReplacement)
+        // ADR-022: le foto vanno in questo progetto o in uno nuovo, che lascia intatto questo.
+        .confirmationDialog("Aggiungere le foto al progetto?", isPresented: model.binding(\.showImportChoice), titleVisibility: .visible) {
+            Button("Aggiungi al progetto", action: model.addPendingImport)
+            Button("Nuovo progetto", action: model.newProjectWithPendingImport)
+            Button("Annulla", role: .cancel, action: model.cancelPendingImport)
         } message: {
-            Text("Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.")
+            Text("Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto. Questo progetto resta com’è.")
         }
         .sheet(isPresented: Binding(get: { state.showExternalImport }, set: { model.showExternalImport = $0 }),
                onDismiss: model.externalImportSheetDidClose) {
             ExternalImportSheet(model: model, hasItems: state.hasItems, copy: state.copyBeforeImport)
-        }
-        .confirmationDialog("Esportare le modifiche prima di sostituire il set?", isPresented: model.binding(\.showReplacementConfirmation), titleVisibility: .visible) {
-            Button("Esporta e apri…", action: model.exportAndOpenPendingImage)
-                .disabled(!state.canExportBeforeReplacing)
-            Button("Scarta modifiche e apri", role: .destructive, action: model.discardAndOpenPendingImage)
-            Button("Annulla", role: .cancel, action: model.cancelReplacement)
-        } message: {
-            if state.unavailableProtectedCount > 0 {
-                Text(L10n.text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
-                     + " " + L10n.format("%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.", state.unavailableProtectedCount))
-            } else {
-                Text("Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.")
-            }
         }
         .confirmationDialog("Rimuovere la foto dal set?", isPresented: model.binding(\.showRemovalConfirmation), titleVisibility: .visible) {
             Button("Rimuovi", role: .destructive, action: model.confirmRemoval)
@@ -258,9 +246,9 @@ struct EditorStatusBar: View {
 
 // MARK: - Import da disco esterno
 
-/// Unica domanda dell'import da scheda, chiavetta o disco esterno (F-17): Aggiungi/Sostituisci
-/// (o Importa, senza set) con la spunta per copiare prima le foto sul Mac. Un foglio e non un
-/// `confirmationDialog`, che non può contenere una spunta.
+/// Unica domanda dell'import da scheda, chiavetta o disco esterno (F-17): Aggiungi al progetto /
+/// Nuovo progetto (o Importa, in un progetto vuoto) con la spunta per copiare prima le foto sul
+/// Mac. Un foglio e non un `confirmationDialog`, che non può contenere una spunta.
 struct ExternalImportSheet: View {
     let model: EditorModel
     let hasItems: Bool
@@ -269,12 +257,12 @@ struct ExternalImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label {
-                Text(hasItems ? "Aggiungere le foto al set aperto?" : "Importare le foto dal disco esterno?")
+                Text(hasItems ? "Aggiungere le foto al progetto?" : "Importare le foto dal disco esterno?")
                     .font(.headline)
             } icon: {
                 Image(systemName: "externaldrive").foregroundStyle(.secondary)
             }
-            Text(hasItems ? "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove."
+            Text(hasItems ? "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto."
                           : "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso.")
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(.secondary)
@@ -290,11 +278,11 @@ struct ExternalImportSheet: View {
                 Button("Annulla", role: .cancel) { model.showExternalImport = false }
                     .keyboardShortcut(.cancelAction)
                 if hasItems {
-                    Button("Sostituisci il set") { model.chooseExternalImport(.replace) }
-                    Button("Aggiungi al set") { model.chooseExternalImport(.append) }
+                    Button("Nuovo progetto") { model.chooseExternalImport(.newProject) }
+                    Button("Aggiungi al progetto") { model.chooseExternalImport(.append) }
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Importa") { model.chooseExternalImport(.replace) }
+                    Button("Importa") { model.chooseExternalImport(.append) }
                         .keyboardShortcut(.defaultAction)
                 }
             }

@@ -43,8 +43,7 @@ final class EditorModel: ObservableObject {
     @Published var showDestinationGuides = true {
         didSet { if showDestinationGuides != oldValue { persistentStateDidChange() } }
     }
-    @Published var showReplacementConfirmation = false
-    /// File in attesa della scelta Aggiungi/Sostituisci o della conferma di sostituzione.
+    /// File in attesa della scelta Aggiungi al progetto / Nuovo progetto (ADR-022).
     @Published private(set) var pendingImportURLs: [URL] = []
     @Published var showImportChoice = false
     @Published private(set) var isImporting = false
@@ -67,6 +66,25 @@ final class EditorModel: ObservableObject {
     /// Volume e identità di un file (F-16). Iniettato: i test simulano una scheda con una
     /// cartella temporanea. Chiamato fuori dal MainActor.
     private let readOrigin: @Sendable (URL) -> FileOrigin?
+    /// Ritrova l'originale di una foto alla riapertura del progetto (#37): segnalibro, percorso
+    /// relativo, percorso assoluto e controllo d'identità. Iniettato: i test simulano volumi
+    /// assenti e file modificati. Chiamato fuori dal MainActor.
+    private let resolveOriginal: @Sendable (OriginalRequest) -> OriginalResolution
+
+    /// Finestra del progetto che possiede il model (#37). Pannelli e fogli si attaccano a lei,
+    /// fissata all'avvio dell'azione, mai a `keyWindow` o alla finestra principale: con più
+    /// progetti aperti restano sul progetto che li ha chiesti. Senza finestra (test) il
+    /// pannello è indipendente.
+    weak var hostWindow: NSWindow?
+    /// Smista i file aperti da questo progetto (pannello Apri immagini…, trascinamento sulla
+    /// finestra): un `.socialframe` si apre nella sua finestra, le foto vengono qui. Impostato dal
+    /// documento; senza, tutto viene importato qui.
+    var routeOpenedURLs: (([URL]) -> Void)?
+    /// Crea un nuovo progetto con le foto scelte (Nuovo progetto, ADR-022) e, se la spunta di
+    /// F-17 è selezionata, la copia. Impostato dal documento: il model non conosce `NSDocument`.
+    var onNewProject: ((_ urls: [URL], _ copy: Bool) -> Void)?
+    /// Originali degli altri progetti aperti: l'export non li sovrascrive mai (#37).
+    var otherProjectOriginals: (() -> [URL])?
 
     init(estimateLevel: @escaping (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion? = { document, preset, edit in
         try await Task.detached(priority: .userInitiated) {
@@ -74,9 +92,16 @@ final class EditorModel: ObservableObject {
         }.value
     }, readOrigin: @escaping @Sendable (URL) -> FileOrigin? = { FileOrigin.read($0) },
          importEnvironment: ImportEnvironment = .system,
+         resolveOriginal: (@Sendable (OriginalRequest) -> OriginalResolution)? = nil,
          onPersistentChange: (@MainActor () -> Void)? = nil) {
         self.estimateLevel = estimateLevel
         self.readOrigin = readOrigin
+        // Senza ricerca iniettata, quella di sistema con la stessa lettura dell'identità usata
+        // all'import: un'identità salvata e quella letta alla riapertura vengono dalla stessa fonte.
+        var system = OriginalResolver.system
+        system.readOrigin = readOrigin
+        let resolver = system
+        self.resolveOriginal = resolveOriginal ?? { resolver.resolve($0) }
         self.importEnvironment = importEnvironment
         self.onPersistentChange = onPersistentChange
     }
@@ -128,15 +153,18 @@ final class EditorModel: ObservableObject {
 
     /// Riapre un progetto letto: foto, ordine, modifiche, valutazioni, snapshot e impostazioni;
     /// cronologia vuota e filtro azzerato. La foto attiva si prepara subito nell'editor (miniatura e
-    /// modifica) e si decodifica fuori dal MainActor; un originale mancante la lascia non
-    /// disponibile (F-16). Non chiama `onPersistentChange`. La ricerca degli originali spostati è #37.
+    /// modifica); gli originali si cercano fuori dal MainActor (`resolveOriginal`, prima quello
+    /// della foto attiva, che poi si decodifica) e un originale che non si trova resta non
+    /// disponibile (F-16). Non chiama `onPersistentChange`.
     func restore(from contents: ProjectContents) {
         importTask?.cancel(); importTask = nil
         selectTask?.cancel(); selectTask = nil
         copyTask?.cancel(); copyTask = nil
+        resolveTask?.cancel(); resolveTask = nil
+        restoreGeneration += 1
         isImporting = false; isCopying = false
         isInteracting = false; interactionStart = nil
-        cancelReplacement(); cancelRemoval(); cancelExportAll()
+        cancelPendingImport(); cancelRemoval(); cancelExportAll()
         isApplyingState = true
         defer { isApplyingState = false }
         let snapshot = contents.snapshot
@@ -151,8 +179,12 @@ final class EditorModel: ObservableObject {
         isLoading = false
         errorMessage = nil
         var seen = Set<UUID>()
+        var requests: [OriginalRequest] = []
         items = snapshot.photos.compactMap { photo in
             guard seen.insert(photo.id).inserted else { return nil }
+            let locations = contents.locations[photo.id] ?? PhotoLocations(absolute: photo.url)
+            requests.append(OriginalRequest(id: photo.id, url: photo.url, absoluteURL: locations.absolute,
+                                            relativeURL: locations.relative, bookmark: photo.bookmark, origin: photo.origin))
             var item = PhotoItem(id: photo.id, url: photo.url, preset: photo.current.preset)
             item.edit = photo.current.edit
             item.preservedSnapshot = photo.preserved
@@ -174,7 +206,70 @@ final class EditorModel: ObservableObject {
         preservedSnapshot = active.preservedSnapshot
         exportedSnapshot = active.exportedSnapshot
         preview = active.thumbnail
-        load(active)
+        isLoading = true
+        status = L10n.text("Ricerca degli originali…")
+        resolveOriginals(requests, activeID: active.id)
+    }
+
+    // MARK: - Originali alla riapertura (#37)
+
+    private var resolveTask: Task<Void, Never>?
+    /// Cresce a ogni `restore`: i risultati di una ricerca precedente si scartano.
+    private var restoreGeneration = 0
+
+    /// Cerca gli originali fuori dal MainActor: prima quello della foto attiva, che poi si apre,
+    /// quindi gli altri in un solo passaggio. Aggiorna percorso, identità, segnalibro rigenerato e
+    /// disponibilità senza segnalare modifiche: il nuovo riferimento si salva con la modifica
+    /// successiva.
+    private func resolveOriginals(_ requests: [OriginalRequest], activeID: PhotoItem.ID) {
+        let generation = restoreGeneration, resolve = resolveOriginal
+        let first = requests.filter { $0.id == activeID }
+        let others = requests.filter { $0.id != activeID }
+        resolveTask = Task {
+            let active = await Task.detached(priority: .userInitiated) { first.map { ($0.id, resolve($0)) } }.value
+            guard !Task.isCancelled, generation == restoreGeneration else { return }
+            apply(active)
+            if selectedItemID == activeID, let index = selectedIndex {
+                if items[index].availability.isAvailable {
+                    load(items[index])
+                } else {
+                    isLoading = false
+                    activate(items[index], document: nil)
+                }
+            }
+            let rest = await Task.detached(priority: .utility) { others.map { ($0.id, resolve($0)) } }.value
+            guard !Task.isCancelled, generation == restoreGeneration else { return }
+            apply(rest)
+            resolveTask = nil
+        }
+    }
+
+    /// Esito della ricerca nelle foto ancora nel set. La foto attiva già aperta non cambia file.
+    private func apply(_ results: [(PhotoItem.ID, OriginalResolution)]) {
+        guard !results.isEmpty else { return }
+        var updated = items
+        for (id, result) in results {
+            guard let index = updated.firstIndex(where: { $0.id == id }) else { continue }
+            updated[index].url = result.url
+            if let origin = result.origin { updated[index].origin = origin }
+            if let bookmark = result.bookmark { updated[index].bookmark = bookmark }
+            updated[index].availability = result.availability
+            updated[index].modifiedElsewhere = result.modifiedElsewhere
+            if id == selectedItemID { sourceURL = result.url }
+        }
+        // Una sola assegnazione: `items` si pubblica una volta (ADR-016).
+        items = updated
+        // La foto attiva aperta prima della ricerca (scelta nella pellicola) e trovata altrove.
+        if document == nil, !isLoading, let index = selectedIndex, items[index].availability.isAvailable,
+           results.contains(where: { $0.0 == items[index].id }) {
+            load(items[index])
+        }
+    }
+
+    /// Avviso della barra di stato per un originale cambiato dopo l'ultimo salvataggio del
+    /// progetto (decisione del 3 dicembre 2026): la foto resta disponibile.
+    func modifiedElsewhereWarning(for item: PhotoItem) -> String? {
+        item.modifiedElsewhere ? L10n.format("«%@» è cambiato dopo l’ultimo salvataggio del progetto.", item.url.lastPathComponent) : nil
     }
 
     // MARK: - Copia all'import (F-17, ADR-021)
@@ -202,9 +297,9 @@ final class EditorModel: ObservableObject {
     /// Scelta fatta nel foglio, eseguita quando il foglio è chiuso del tutto.
     private var externalChoice: ImportMode?
 
-    /// Pulsante del foglio: chiude il foglio e ricorda la scelta. Il pannello della cartella e
-    /// la conferma di sostituzione sono a loro volta fogli: aperti mentre questo si chiude,
-    /// AppKit li scarterebbe senza errori e l'import resterebbe sospeso.
+    /// Pulsante del foglio: chiude il foglio e ricorda la scelta. Il pannello della cartella è a
+    /// sua volta un foglio: aperto mentre questo si chiude, AppKit lo scarterebbe senza errori e
+    /// l'import resterebbe sospeso.
     func chooseExternalImport(_ mode: ImportMode) {
         externalChoice = mode
         showExternalImport = false
@@ -212,23 +307,32 @@ final class EditorModel: ObservableObject {
 
     /// `onDismiss` del foglio: esegue la scelta o, senza scelta (Annulla, Esc), annulla l'import.
     func externalImportSheetDidClose() {
-        guard let mode = externalChoice else { cancelReplacement(); return }
+        guard let mode = externalChoice else { cancelPendingImport(); return }
         externalChoice = nil
         importExternal(mode)
     }
 
-    /// Risposta del foglio: con un set aperto Aggiungi o Sostituisci, senza set Importa.
+    /// Risposta del foglio: Aggiungi al progetto (o Importa, in un progetto vuoto) oppure Nuovo
+    /// progetto, con la spunta di copia.
     func importExternal(_ mode: ImportMode) {
         guard !pendingImportURLs.isEmpty else { return }
         showExternalImport = false
         pendingCopy = copyBeforeImport
         if mode == .append {
             addPendingImport()
-        } else if items.isEmpty {
-            proceedImport(pendingImportURLs, mode: .replace)
         } else {
-            replaceSetWithPendingImport()
+            newProjectWithPendingImport()
         }
+    }
+
+    /// Prima importazione in un progetto appena creato con Nuovo progetto: la domanda è già stata
+    /// fatta nel progetto di partenza. Con la spunta di F-17 la cartella si chiede in questa
+    /// finestra e la copia avviene qui; il progetto di partenza non cambia mai.
+    func importIntoNewProject(_ urls: [URL], copy: Bool) {
+        guard !urls.isEmpty, !isCopying else { return }
+        cancelPendingImport()
+        pendingCopy = copy && offersCopy(urls)
+        proceedImport(urls, mode: .append)
     }
 
     /// Ultimo passo prima dell'import: con la spunta chiede la cartella e copia.
@@ -238,7 +342,7 @@ final class EditorModel: ObservableObject {
         let initial = initialCopyFolder
         let completion: (URL?) -> Void = { [weak self] folder in
             guard let self else { return }
-            if let folder { self.copyImport(urls, to: folder, mode: mode) } else { self.cancelReplacement() }
+            if let folder { self.copyImport(urls, to: folder, mode: mode) } else { self.cancelPendingImport() }
         }
         if let copyFolderPicker {
             copyFolderPicker(initial, completion)
@@ -253,16 +357,19 @@ final class EditorModel: ObservableObject {
         panel.directoryURL = initial
         panel.prompt = L10n.text("Copia qui")
         panel.message = L10n.text("Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco.")
-        let handler: (NSApplication.ModalResponse) -> Void = { response in
-            completion(response == .OK ? panel.url : nil)
-        }
         // Mai `keyWindow`: subito dopo il foglio d'import è ancora la finestra del foglio, che
         // si sta chiudendo, e il pannello attaccato a lei non comparirebbe.
-        let windows = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
-        if let window = windows.first(where: \.isMainWindow) ?? windows.first {
-            panel.beginSheetModal(for: window, completionHandler: handler)
+        present(panel) { response in completion(response == .OK ? panel.url : nil) }
+    }
+
+    /// Mostra un pannello come foglio della finestra del progetto (`hostWindow`), letta ora,
+    /// all'avvio dell'azione. Senza finestra il pannello è indipendente: mai la finestra key o
+    /// principale, che con più progetti aperti può essere quella di un altro.
+    private func present(_ panel: NSSavePanel, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        if let window = hostWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
         } else {
-            panel.begin(completionHandler: handler)
+            panel.begin(completionHandler: completion)
         }
     }
 
@@ -292,7 +399,7 @@ final class EditorModel: ObservableObject {
         guard !isCopying else { return }
         importTask?.cancel()
         pendingImportURLs = []
-        showImportChoice = false; showReplacementConfirmation = false; showExternalImport = false
+        showImportChoice = false; showExternalImport = false
         isImporting = true
         isCopying = true
         status = L10n.text("Preparazione della copia…")
@@ -398,6 +505,7 @@ final class EditorModel: ObservableObject {
     @Published private var redoStack: [Snapshot] = []
     @Published private var preservedSnapshot: Snapshot?
     @Published private var exportedSnapshot: Snapshot?
+    /// La foto aperta ha modifiche non esportate (badge della pellicola, conferma di rimozione).
     var hasUnexportedChanges: Bool {
         document != nil && Snapshot(edit: edit, preset: preset) != preservedSnapshot
     }
@@ -425,19 +533,22 @@ final class EditorModel: ObservableObject {
         panel.canChooseFiles = true
         panel.prompt = L10n.text("Apri")
         panel.message = L10n.text("Scegli una o più foto, oppure una cartella.")
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            if response == .OK { self?.open(panel.urls) }
+        present(panel) { [weak self] response in
+            if response == .OK { self?.route(panel.urls) }
         }
-        if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
-            panel.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            panel.begin(completionHandler: completion)
-        }
+    }
+
+    /// File aperti da questo progetto (pannello, trascinamento sulla finestra): passano
+    /// dall'instradamento unico, che apre i progetti nella loro finestra e porta qui le foto.
+    func route(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if let routeOpenedURLs { routeOpenedURLs(urls) } else { open(urls) }
     }
 
     func open(_ url: URL) { open([url]) }
 
-    /// Importa file o cartelle. Con un set già aperto chiede se aggiungere o sostituire.
+    /// Importa file o cartelle. Con foto già nel progetto chiede se aggiungerle o aprirle in un
+    /// nuovo progetto.
     func open(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         guard !isCopying else {
@@ -445,7 +556,7 @@ final class EditorModel: ObservableObject {
             return
         }
         if offersCopy(urls) {
-            // Una sola domanda: Aggiungi/Sostituisci (o Importa) con la spunta di copia.
+            // Una sola domanda: Aggiungi al progetto / Nuovo progetto (o Importa) con la spunta di copia.
             pendingImportURLs = urls
             copyBeforeImport = true
             externalChoice = nil
@@ -455,7 +566,7 @@ final class EditorModel: ObservableObject {
         }
         pendingCopy = false
         if items.isEmpty {
-            startImport(urls, mode: .replace)
+            startImport(urls, mode: .append)
         } else {
             pendingImportURLs = urls
             showImportChoice = true
@@ -469,73 +580,38 @@ final class EditorModel: ObservableObject {
         proceedImport(urls, mode: .append)
     }
 
-    func replaceSetWithPendingImport() {
-        guard !pendingImportURLs.isEmpty else { return }
-        showImportChoice = false
-        if hasUnexportedItems {
-            showReplacementConfirmation = true
-        } else {
-            proceedImport(pendingImportURLs, mode: .replace)
-        }
+    /// Nuovo progetto (ADR-022): le foto scelte vanno in un progetto nuovo, con la spunta di copia
+    /// se c'era; questo progetto resta com'è. Sostituisce "Sostituisci il set", la sua conferma,
+    /// "Scarta e apri" ed "Esporta e apri…".
+    func newProjectWithPendingImport() {
+        let urls = pendingImportURLs, copy = pendingCopy
+        guard !urls.isEmpty else { return }
+        cancelPendingImport()
+        onNewProject?(urls, copy)
     }
 
-    func cancelReplacement() {
+    func cancelPendingImport() {
         pendingImportURLs = []
         pendingCopy = false
         showImportChoice = false
-        showReplacementConfirmation = false
         showExternalImport = false
     }
 
-    func discardAndOpenPendingImage() {
-        let urls = pendingImportURLs
-        guard !urls.isEmpty else { return }
-        showReplacementConfirmation = false
-        proceedImport(urls, mode: .replace)
-    }
-
-    /// "Esporta e apri…" ha qualcosa da esportare: una foto protetta leggibile. Le foto non
-    /// disponibili restano protette ma non si esportano (F-16): senza altre il pulsante è spento.
-    var canExportBeforeReplacing: Bool {
-        guard !isExporting else { return false }
-        return items.isEmpty ? document != nil : items.contains { isProtected($0) && isExportable($0) }
-    }
-
-    func exportAndOpenPendingImage() {
-        // Un clic arrivato quando non c'è più nulla da esportare lascia la conferma aperta.
-        guard canExportBeforeReplacing else { showReplacementConfirmation = true; return }
-        showReplacementConfirmation = false
-        let requested = pendingImportURLs
-        let afterSuccess: () -> Void = { [weak self] in
-            guard let self, self.pendingImportURLs == requested else { return }
-            if !self.hasUnexportedItems {
-                self.discardAndOpenPendingImage()
-            } else {
-                // Modifiche fatte durante l'esportazione non sono in quelle copie.
-                self.showReplacementConfirmation = true
-            }
-        }
-        if items.count > 1 {
-            chooseExportFolder(afterSuccess: afterSuccess)
-        } else {
-            showExportPanel(afterSuccess: afterSuccess)
-        }
-    }
-
-    /// Decodifica i file uno alla volta fuori dal MainActor: aggiunge al set quelli
-    /// leggibili con la loro miniatura e attiva il primo. Con `.replace` il set
-    /// precedente resta intatto finché almeno un file non è stato aperto (F-01).
+    /// Decodifica i file uno alla volta fuori dal MainActor: aggiunge al progetto quelli
+    /// leggibili con la loro miniatura e attiva il primo. Con `.newProject` (dopo una copia
+    /// richiesta dal progetto di partenza) le foto vanno al nuovo progetto tramite `onNewProject`.
     private func startImport(_ urls: [URL], mode: ImportMode,
                              earlierFailures: [(name: String, message: String)] = [], note: String? = nil) {
+        guard mode == .append else { onNewProject?(urls, false); return }
         importTask?.cancel()
         pendingImportURLs = []
         showImportChoice = false
-        showReplacementConfirmation = false
+        let startsEmpty = items.isEmpty
         isImporting = true
-        isLoading = mode == .replace || selectTask != nil
-        if mode == .replace { autoLevelMessage = nil }
+        isLoading = startsEmpty || selectTask != nil
+        if startsEmpty { autoLevelMessage = nil }
         status = urls.count == 1 ? L10n.format("Apertura di %@…", urls[0].lastPathComponent) : L10n.text("Importazione…")
-        let existing = mode == .append ? Set(items.map { ExportPlan.fileKey($0.url) }) : []
+        let existing = Set(items.map { ExportPlan.fileKey($0.url) })
         let renderer = renderer, readOrigin = readOrigin
         importTask = Task {
             let files = await Task.detached(priority: .userInitiated) { PhotoImport.expand(urls) }.value
@@ -564,10 +640,6 @@ final class EditorModel: ObservableObject {
                                 SourceRecord.makeBookmark(for: url))
                     }.value
                     guard !Task.isCancelled else { return }
-                    if mode == .replace && !activated {
-                        // Il vecchio set lascia l'editor solo ora che c'è una foto valida.
-                        items = []; selectedItemID = nil
-                    }
                     var item = PhotoItem(url: url, preset: preset)
                     item.thumbnail = thumbnail.map { NSImage(thumbnail: $0) }
                     item.thumbnailJPEG = encoded
@@ -661,8 +733,9 @@ final class EditorModel: ObservableObject {
         select(next.id)
     }
 
-    /// Modifiche che le conferme di sostituzione, rimozione e uscita proteggono. Le foto
-    /// "Non mi piace" non sono protette: Esporta tutto le salta (ADR-018).
+    /// Modifiche che la conferma di rimozione protegge. Le foto "Non mi piace" non sono
+    /// protette: Esporta tutto le salta (ADR-018). Con i progetti (ADR-022) nulla si perde
+    /// chiudendo o uscendo: l'avviso di uscita e la conferma di sostituzione non esistono più.
     private func isProtected(_ item: PhotoItem) -> Bool {
         item.rating != .rejected && photoStatus(of: item) == .edited
     }
@@ -672,11 +745,6 @@ final class EditorModel: ObservableObject {
             return .of(current: Snapshot(edit: edit, preset: preset), preserved: preservedSnapshot, exported: exportedSnapshot)
         }
         return .of(current: item.snapshot, preserved: item.preservedSnapshot, exported: item.exportedSnapshot)
-    }
-
-    /// Foto con modifiche non esportate in tutto il set (o la foto aperta senza set).
-    var hasUnexportedItems: Bool {
-        items.isEmpty ? hasUnexportedChanges : items.contains(where: isProtected)
     }
 
     func selectPrevious() { if let index = selectedIndex, let item = neighbor(of: index, step: -1) { select(item.id) } }
@@ -806,7 +874,8 @@ final class EditorModel: ObservableObject {
             preview = item.thumbnail
             status = item.availability.message(for: item.url) ?? L10n.text("Impossibile aprire l’immagine.")
         } else {
-            status = L10n.format("Originale caricato · %@", imageDescription)
+            status = items.first(where: { $0.id == item.id }).flatMap(modifiedElsewhereWarning)
+                ?? L10n.format("Originale caricato · %@", imageDescription)
         }
         requestPreview()
     }
@@ -817,11 +886,6 @@ final class EditorModel: ObservableObject {
     var unavailableMessage: String? {
         guard document == nil, !isLoading, let index = selectedIndex else { return nil }
         return items[index].availability.message(for: items[index].url)
-    }
-
-    /// Foto con modifiche non esportate che oggi non si possono esportare (F-16).
-    var unavailableProtectedCount: Int {
-        items.filter { !$0.availability.isAvailable && isProtected($0) }.count
     }
 
     /// Eventi per volume: un controllo al montaggio arrivato dopo un altro evento dello stesso
@@ -1280,13 +1344,8 @@ final class EditorModel: ObservableObject {
         let name = sourceURL?.deletingPathExtension().lastPathComponent ?? L10n.text("Immagine")
         panel.nameFieldStringValue = "\(name)-\(preset.id).\(png ? "png" : "jpg")"
         panel.prompt = L10n.text("Esporta")
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+        present(panel) { [weak self] response in
             if response == .OK, let url = panel.url { self?.export(to: url, afterSuccess: afterSuccess) }
-        }
-        if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
-            panel.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            panel.begin(completionHandler: completion)
         }
     }
 
@@ -1321,10 +1380,13 @@ final class EditorModel: ObservableObject {
 
     // MARK: - Esporta tutto (F-13)
 
-    /// Originali del set e foto aperta: non si sovrascrivono mai.
-    private var protectedOriginals: Set<String> {
-        Set((items.map(\.url) + [sourceURL].compactMap { $0 }).map(ExportPlan.fileKey))
+    /// Originali di questo progetto e di tutti gli altri progetti aperti (#37), più la foto
+    /// aperta: non si sovrascrivono mai.
+    private var originalURLs: [URL] {
+        items.map(\.url) + [sourceURL].compactMap { $0 } + (otherProjectOriginals?() ?? [])
     }
+
+    private var protectedOriginals: Set<String> { Set(originalURLs.map(ExportPlan.fileKey)) }
 
     private func markExported(_ id: PhotoItem.ID, _ snapshot: Snapshot) {
         if id == selectedItemID {
@@ -1364,13 +1426,8 @@ final class EditorModel: ObservableObject {
         panel.message = L10n.format("Esporta %d foto, ciascuna con il proprio formato social.", plan.requests.count)
         if plan.skipped > 0 { panel.message += " " + L10n.format("%d foto “Non mi piace” saltate.", plan.skipped) }
         if plan.unavailable > 0 { panel.message += " " + L10n.format("%d foto non disponibili saltate.", plan.unavailable) }
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+        present(panel) { [weak self] response in
             if response == .OK, let url = panel.url { self?.exportAll(to: url, afterSuccess: afterSuccess) }
-        }
-        if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
-            panel.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            panel.begin(completionHandler: completion)
         }
     }
 
@@ -1412,7 +1469,7 @@ final class EditorModel: ObservableObject {
         }
         let plan = ExportPlan.included(allExportRequests)
         let skipped = plan.skipped
-        let originals = items.map(\.url)
+        let originals = originalURLs
         let format: ExportFormat = png ? .png : .jpeg(quality: jpegQuality)
         let renderer = renderer
         isExporting = true

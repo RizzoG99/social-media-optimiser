@@ -112,8 +112,12 @@ final class ViewOffset: ObservableObject {
 }
 
 extension EditorModel {
-    /// Il titolo della finestra descrive il documento, non l'app.
-    var windowTitle: String { sourceURL?.lastPathComponent ?? L10n.text("Nessuna foto") }
+    /// Sottotitolo della finestra del progetto (ADR-022, emenda ADR-013): foto aperta e formato,
+    /// "DSCF0897.RAF · Post verticale · 1080 × 1350". Il titolo è il nome del progetto.
+    var windowSubtitle: String {
+        guard let sourceURL else { return L10n.text("Nessuna foto") }
+        return sourceURL.lastPathComponent + " · " + preset.windowSubtitle
+    }
 }
 
 extension Preset {
