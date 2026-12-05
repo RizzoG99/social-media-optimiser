@@ -86,13 +86,26 @@ final class ProjectBenchmarkTests: XCTestCase {
         }
         let identity = milliseconds { for photo in snapshot.photos { _ = FileOrigin.read(photo.url) } }
 
+        // Lavoro del MainActor a ogni evento del model (pan, fotogramma): ogni porzione di ADR-016
+        // rilegge i propri valori; con 500 foto pesano pellicola e conteggi.
+        let rounds = 200
+        let slices = milliseconds {
+            for _ in 0..<rounds {
+                _ = ShellValues(model); _ = InspectorValues(model); _ = StatusValues(model)
+                _ = FilmstripValues(model); _ = model.windowSubtitle
+            }
+        } / Double(rounds)
+        let filmstrip = milliseconds { for _ in 0..<rounds { _ = FilmstripValues(model) } } / Double(rounds)
+
         let report = String(format: """
             Progetto da %d foto (%.1f MB)
             codifica pacchetto (fuori dal MainActor) %.1f ms · scrittura %.1f ms
             lettura FileWrapper %.1f ms · decodifica JSON %.1f ms · JSON + miniature %.1f ms
             restore sul MainActor %.1f ms · fotografia sul MainActor %.2f ms
             risoluzione segnalibri %.1f ms · lettura identità %.1f ms
-            """, count, Double(size) / 1_000_000, encode, write, fileWrapper, decodeJSON, decodeAll, restore, take, resolve, identity)
+            porzioni per evento del model %.3f ms (di cui pellicola %.3f ms)
+            """, count, Double(size) / 1_000_000, encode, write, fileWrapper, decodeJSON, decodeAll, restore, take, resolve, identity,
+            slices, filmstrip)
         print(report)
         XCTContext.runActivity(named: report) { _ in }
     }
