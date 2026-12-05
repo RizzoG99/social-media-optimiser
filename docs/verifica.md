@@ -1,5 +1,21 @@
 # Verifica della versione 0.1
 
+## Individua… e percorsi degli originali (#39) — 5 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1.
+
+- `swift test --enable-code-coverage`: **232 test, 0 errori** (202 SocialFrame di cui 1 saltato, la misura su 500 foto; 30 SocialCore). Nuovo `LocateOriginalTests` (16), test del model e del documento, non XCUITest: pannello sostituito da `locatePicker`, cartelle temporanee come volumi con UUID simulato, date di modifica fissate a mano.
+  - Confronto d'identità unico (`OriginalResolver.sameOriginal`) e la riapertura che lo usa.
+  - Individua… con identità uguale (nessuna domanda, modifiche riassegnate, segnalibro nuovo, una sola modifica persistente, foto aperta), con identità diversa (domanda; Annulla non cambia nulla; Usa questo file riassegna), Usa questo file eseguito dopo la chiusura della domanda, domanda chiusa senza risposta scartata dal prossimo Individua…, foto attiva ancora in memoria dopo l'espulsione riletta dal file individuato con le sue modifiche (difetto trovato dal test e corretto: senza salvare prima lo stato dell'editor, `load` riprendeva la modifica vecchia), pannello annullato, foto disponibile senza Individua…, foto non selezionata, file già nel progetto rifiutato.
+  - Risultati obsoleti: foto rimossa o tornata disponibile con il pannello aperto, progetto riaperto con la domanda aperta.
+  - Persistenza con il documento reale: Individua… segna il progetto modificato, `project.json` ha percorsi, volume e un segnalibro che risolve al file individuato; riaperto con la scheda reinserita il progetto resta sul file individuato e non risulta modificato.
+  - Percorsi con il documento reale: Sposta in (`move(to:)`) in una sottocartella, Rinomina e Salva con nome in un'altra cartella ricalcolano il percorso relativo alla scrittura; segnalibro e percorso assoluto invariati.
+  - Casi alla riapertura: progetto e foto copiati su un altro volume con gli originali spariti (trovati dal percorso relativo), altra scheda con gli stessi nomi ("file diverso", Individua… chiede conferma), originale modificato al suo posto (disponibile con l'avviso).
+- Il percorso relativo dopo Sposta in, Rinomina e Salva con nome era già corretto con #37 (destinazione presa in `canAsynchronouslyWrite`): #39 aggiunge solo i test.
+- `./scripts/build-app.sh` e `xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Release -derivedDataPath .build/xcode build`: completati. Nessun file di risorse nuovo (solo righe in `Localizable.strings` it/en).
+- **App reale** (computer use, non XCUITest; macOS 27.2.1 in inglese, immagine disco exFAT come scheda, T-62): dopo l'espulsione il canvas mostra l'avviso con Individua…; il pannello è un foglio della finestra del progetto con il titolo che nomina la foto. Una copia identica dell'originale in un'altra cartella: nessuna domanda, foto modificabile con la sua rotazione. Individua… dal menu contestuale della pellicola su un file diverso: "Usa questo file?" compare subito dopo la chiusura del pannello; Esc non cambia nulla e Individua… si può ripetere; Usa questo file riassegna la foto, che torna modificabile.
+- **Non collaudato a schermo:** persistenza dopo la riapertura del progetto (T-63), percorsi dopo Sposta in, Rinomina e Salva con nome, copia su un altro volume e seconda scheda con gli stessi nomi (T-64), voce del menu Immagine. Coperti solo dai test sopra. Limite atteso con exFAT: la data di modifica ha una granularità di 10 ms, quindi una foto copiata da APFS a exFAT può risultare "file diverso"; per il caso "copia su un altro volume" si copia dalla scheda exFAT verso APFS.
+
 ## Finestre dei progetti, menu, instradamento e originali (#37) — 5 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1 (26B131).

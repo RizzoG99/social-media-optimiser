@@ -14,6 +14,8 @@ final class EditorMenuState: ObservableObject {
         var gridStyle = CompositionGrid.thirds
         var canRate = false, rating: PhotoRating?
         var filmstripFilter = FilmstripFilter.all
+        /// Individua… per la foto selezionata non disponibile (#39).
+        var canLocate = false
     }
     @Published private(set) var values = Values()
     private var observation: AnyCancellable?
@@ -36,7 +38,7 @@ final class EditorMenuState: ObservableObject {
                canExportAll: model.canExportAll, canSelectPrevious: model.canSelectPrevious,
                canSelectNext: model.canSelectNext, hasSelection: model.selectedItemID != nil,
                gridStyle: model.gridStyle, canRate: model.canRate, rating: model.selectedRating,
-               filmstripFilter: model.filmstripFilter)
+               filmstripFilter: model.filmstripFilter, canLocate: model.canLocateSelection)
     }
 }
 
@@ -182,6 +184,9 @@ struct EditorCommands: Commands {
             Button("Non mi piace e vai alla successiva") { model.setRating(.rejected, advance: true) }
                 .keyboardShortcut("x", modifiers: .shift).disabled(noProject || !state.canRate)
             Divider()
+            // Stesse condizioni del pulsante dell'avviso sul canvas (#39).
+            Button("Individua…") { if let id = model.selectedItemID { model.locate(id) } }
+                .disabled(noProject || !state.canLocate)
             Button("Rimuovi dal progetto") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
                 .disabled(noProject || !state.hasSelection || state.isExporting)
         }

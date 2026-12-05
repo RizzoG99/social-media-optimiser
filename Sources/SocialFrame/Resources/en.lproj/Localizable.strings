@@ -213,6 +213,16 @@
 "«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "“%@” ejected: the open photo stays editable until you switch photos.";
 "%d foto non disponibili saltate." = "%d unavailable photos skipped.";
 
+/* Individua… (#39, ADR-022) */
+"Individua…" = "Locate…";
+"Scegli" = "Choose";
+"Individua l’originale di «%@»." = "Locate the original of “%@”.";
+"Usa questo file?" = "Use This File?";
+"Usa questo file" = "Use This File";
+"«%@» ha dimensione o data diverse dall’originale salvato nel progetto. Le modifiche della foto passeranno a questo file." = "“%@” has a different size or date from the original saved in the project. The photo’s edits will move to this file.";
+"«%@» è già nel progetto." = "“%@” is already in the project.";
+"Originale individuato: «%@»." = "Original located: “%@”.";
+
 /* Copia all’import (F-17) */
 "Copia qui" = "Copy Here";
 "Scegli la cartella del Mac in cui copiare le foto. Gli originali restano sul disco." = "Choose the folder on your Mac to copy the photos to. The originals stay on the disk.";
