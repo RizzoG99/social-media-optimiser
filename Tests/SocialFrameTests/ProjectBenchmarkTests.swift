@@ -97,6 +97,28 @@ final class ProjectBenchmarkTests: XCTestCase {
         } / Double(rounds)
         let filmstrip = milliseconds { for _ in 0..<rounds { _ = FilmstripValues(model) } } / Double(rounds)
 
+        // Fotogramma dell'anteprima (fuori dal MainActor nell'app) su una foto da 12 MP, per
+        // confronto con il lavoro del MainActor.
+        let context = CGContext(data: nil, width: 4000, height: 3000, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(red: 0.2, green: 0.5, blue: 0.7, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        context.setFillColor(red: 0.9, green: 0.6, blue: 0.1, alpha: 1)
+        context.fillEllipse(in: CGRect(x: 800, y: 600, width: 2400, height: 1800))
+        let large = folder.appendingPathComponent("grande.jpg")
+        try NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .jpeg, properties: [:])!.write(to: large)
+        let document = try ImageDocument(url: large)
+        let renderer = ImageRenderer()
+        var edit = EditState()
+        edit.straightenDegrees = 2
+        _ = try renderer.render(document: document, preset: Preset.all[0], edit: edit, maxPixelSize: 1400, allowProxy: true)
+        let frame = try milliseconds {
+            for step in 0..<10 {
+                edit.panX = Double(step) * 0.01
+                _ = try renderer.render(document: document, preset: Preset.all[0], edit: edit, maxPixelSize: 1400, allowProxy: true)
+            }
+        } / 10
+
         let report = String(format: """
             Progetto da %d foto (%.1f MB)
             codifica pacchetto (fuori dal MainActor) %.1f ms · scrittura %.1f ms
@@ -104,8 +126,9 @@ final class ProjectBenchmarkTests: XCTestCase {
             restore sul MainActor %.1f ms · fotografia sul MainActor %.2f ms
             risoluzione segnalibri %.1f ms · lettura identità %.1f ms
             porzioni per evento del model %.3f ms (di cui pellicola %.3f ms)
+            fotogramma dell'anteprima 1400 px da 12 MP (fuori dal MainActor) %.1f ms
             """, count, Double(size) / 1_000_000, encode, write, fileWrapper, decodeJSON, decodeAll, restore, take, resolve, identity,
-            slices, filmstrip)
+            slices, filmstrip, frame)
         print(report)
         XCTContext.runActivity(named: report) { _ in }
     }

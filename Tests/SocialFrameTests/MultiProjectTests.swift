@@ -252,7 +252,7 @@ final class MultiProjectTests: XCTestCase {
         XCTAssertTrue(saved.isEnabled(.saveAs))
         XCTAssertTrue(saved.isEnabled(.rename))
         XCTAssertTrue(saved.isEnabled(.move))
-        XCTAssertEqual(saved.isEnabled(.revert), project.validate(.revert))
+        XCTAssertTrue(saved.isEnabled(.browseVersions), "A saved project has versions to browse")
     }
 
     func testWindowTitleIsTheProjectNameAndNeverThePhoto() async throws {
