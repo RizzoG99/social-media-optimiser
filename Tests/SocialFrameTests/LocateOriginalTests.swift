@@ -228,17 +228,61 @@ final class LocateOriginalTests: XCTestCase {
         XCTAssertEqual(changes, 1)
     }
 
-    func testDismissingTheQuestionCancels() async throws {
+    /// SwiftUI può chiudere la domanda prima di eseguire l'azione del pulsante: Usa questo file
+    /// vale anche dopo. Una domanda chiusa senza risposta non blocca il prossimo Individua….
+    func testClosingTheQuestionDoesNotSwallowTheAnswer() async throws {
         let (model, _) = try await ejectedSet()
+        let id = model.items[1].id
         let different = try sample("b.png", width: 80, in: mac, date: date.addingTimeInterval(60))
         _ = pick(model, different)
-        model.locate(model.items[1].id)
+        model.locate(id)
         try await waitUntil { model.showLocateConfirmation }
-        // Esc: SwiftUI chiude la domanda senza pulsante.
         model.showLocateConfirmation = false
-        try await waitUntil { !model.isLocating }
-        XCTAssertNil(model.pendingLocate)
-        XCTAssertFalse(model.items[1].availability.isAvailable)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(model.canLocate(id), "A question closed without an answer does not block")
+        model.confirmLocate()
+        try await settled(model)
+        XCTAssertEqual(model.items[1].url, different, "The answer still applies after the dialog closed")
+    }
+
+    func testQuestionClosedWithoutAnAnswerIsDiscardedByTheNextLocate() async throws {
+        let (other, _) = try await ejectedSet()
+        let different = try sample("b.png", width: 80, in: mac, date: date.addingTimeInterval(60))
+        _ = pick(other, different)
+        other.locate(other.items[1].id)
+        try await waitUntil { other.showLocateConfirmation }
+        other.showLocateConfirmation = false
+        _ = pick(other, nil)
+        other.locate(other.items[1].id)
+        try await settled(other)
+        XCTAssertNil(other.pendingLocate)
+        XCTAssertFalse(other.isLocating)
+        other.confirmLocate()
+        XCTAssertFalse(other.items[1].availability.isAvailable)
+    }
+
+    /// Foto attiva aperta al momento dell'espulsione: il documento in memoria si rilegge dal file
+    /// individuato, così canvas ed export non restano sui pixel di prima.
+    func testLocatingTheOpenPhotoReloadsItFromTheLocatedFile() async throws {
+        let urls = try ["a.png", "b.png"].map { try sample($0) }
+        let model = makeModel()
+        model.open(urls); try await settled(model)
+        model.rotate()
+        try FileManager.default.moveItem(at: card, to: parked)
+        model.volumeDidUnmount(at: card)
+        XCTAssertNotNil(model.document, "Still open in memory (F-16)")
+        XCTAssertEqual(model.imageDescription, "40 × 30 px")
+        XCTAssertTrue(model.canLocateSelection)
+
+        let different = try sample("a.png", width: 64, in: mac, date: date.addingTimeInterval(60))
+        _ = pick(model, different)
+        model.locate(model.items[0].id)
+        try await waitUntil { model.showLocateConfirmation }
+        model.confirmLocate()
+        try await settled(model)
+        XCTAssertEqual(model.imageDescription, "64 × 30 px", "Pixels come from the located file")
+        XCTAssertEqual(model.sourceURL, different)
+        XCTAssertEqual(model.edit.quarterTurns, 1, "Edits stay")
     }
 
     func testCancelledPanelChangesNothing() async throws {

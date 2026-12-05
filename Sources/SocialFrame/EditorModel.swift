@@ -300,28 +300,22 @@ final class EditorModel: ObservableObject {
     var locatePicker: ((_ original: URL, _ completion: @escaping (URL?) -> Void) -> Void)?
     /// Un Individua… alla volta: dal pannello fino alla risposta alla domanda.
     @Published private(set) var isLocating = false
-    /// Domanda "Usa questo file?". Chiusa senza risposta (Esc): al giro successivo vale Annulla,
-    /// dopo l'eventuale azione del pulsante, che ha già consumato la scelta.
-    @Published var showLocateConfirmation = false {
-        didSet {
-            guard oldValue, !showLocateConfirmation, pendingLocate != nil else { return }
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, !self.showLocateConfirmation else { return }
-                    self.cancelLocate()
-                }
-            }
-        }
-    }
+    /// Domanda "Usa questo file?". Esc passa dal pulsante Annulla (ruolo `.cancel`). Chiuderla
+    /// non annulla da sé: SwiftUI può chiuderla prima di eseguire l'azione di Usa questo file.
+    /// Una scelta rimasta senza domanda non blocca il prossimo Individua… (`canLocate`).
+    @Published var showLocateConfirmation = false
     @Published private(set) var pendingLocate: LocatedOriginal?
     private var locateGeneration = 0
 
     /// Individua… si offre per una foto non disponibile, anche non selezionata (pellicola). Non
     /// dipende da `canEdit`, che è falso proprio per queste foto.
     func canLocate(_ id: PhotoItem.ID) -> Bool {
-        guard !isLocating, !isExporting, let item = items.first(where: { $0.id == id }) else { return false }
+        guard !isLocating || isAbandonedLocate, !isExporting, let item = items.first(where: { $0.id == id }) else { return false }
         return !item.availability.isAvailable
     }
+
+    /// Scelta in attesa con la domanda già chiusa senza risposta.
+    private var isAbandonedLocate: Bool { pendingLocate != nil && !showLocateConfirmation }
 
     var canLocateSelection: Bool { selectedItemID.map(canLocate) ?? false }
 
@@ -344,6 +338,7 @@ final class EditorModel: ObservableObject {
     /// file scelto. Con un'identità diversa chiede prima "Usa questo file?". Annullato, nulla cambia.
     func locate(_ id: PhotoItem.ID) {
         guard canLocate(id), let item = items.first(where: { $0.id == id }) else { return }
+        pendingLocate = nil
         locateGeneration += 1
         guard let context = locateContext(for: id) else { return }
         isLocating = true
@@ -427,7 +422,9 @@ final class EditorModel: ObservableObject {
 
     /// Nuovo riferimento della foto: percorso, identità letta ora e segnalibro nuovo (anche
     /// `nil`: quello vecchio riporterebbe al file di prima alla riapertura). Si salva nel progetto
-    /// e lo segna come modificato; la foto selezionata si apre.
+    /// e lo segna come modificato. La foto selezionata si riapre dal nuovo file anche se il
+    /// documento è ancora in memoria (foto attiva al momento dell'espulsione): canvas ed export
+    /// non devono restare sui pixel del file di prima. Modifiche e cronologia restano.
     private func applyLocated(_ located: LocatedOriginal) {
         guard let index = items.firstIndex(where: { $0.id == located.itemID }) else { return }
         var item = items[index]
@@ -441,7 +438,10 @@ final class EditorModel: ObservableObject {
         status = L10n.format("Originale individuato: «%@».", located.url.lastPathComponent)
         guard located.itemID == selectedItemID else { return }
         sourceURL = located.url
-        if document == nil { load(items[index]) }
+        // `load` riprende modifica e cronologia dalla foto: prima vi si salva lo stato dell'editor,
+        // che per la foto attiva è più recente.
+        stashActive()
+        load(items[index])
     }
 
     /// Una riapertura del progetto scarta ogni Individua… in corso.
