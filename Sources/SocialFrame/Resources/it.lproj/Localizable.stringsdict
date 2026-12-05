@@ -98,21 +98,5 @@
 			<string>%d foto non disponibili saltate.</string>
 		</dict>
 	</dict>
-	<key>%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@n@</string>
-		<key>n</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d foto modificata non è disponibile e non si può esportare finché non reinserisci il disco.</string>
-			<key>other</key>
-			<string>%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.</string>
-		</dict>
-	</dict>
 </dict>
 </plist>

@@ -34,7 +34,7 @@ struct FilmstripView: View {
                             Divider()
                             filterPicker
                             Divider()
-                            Button(L10n.text("Rimuovi dal set"), systemImage: "minus.circle", role: .destructive) {
+                            Button(L10n.text("Rimuovi dal progetto"), systemImage: "minus.circle", role: .destructive) {
                                 model.requestRemoval(of: cell.id)
                             }
                             .disabled(strip.values.isExporting)

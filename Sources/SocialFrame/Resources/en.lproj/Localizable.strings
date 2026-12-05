@@ -33,7 +33,6 @@
 "Dimensioni non verificate in una fonte ufficiale accessibile." = "Dimensions not verified against an accessible official source.";
 "Elimina timbri (%d)" = "Delete Stamps (%d)";
 "Esporta" = "Export";
-"Esporta e apri…" = "Export and Open…";
 "Esportato %@ · %@" = "Exported %@ · %@";
 "Esportazione" = "Export";
 "Esporta…" = "Export…";
@@ -85,7 +84,6 @@
 "Ripristina" = "Redo";
 "Ripristina l’inquadratura iniziale ed elimina i timbri. Puoi annullare con ⌘Z." = "Restore the initial composition and remove stamps. Press ⌘Z to undo.";
 "Ruota 90°" = "Rotate 90°";
-"Scarta modifiche e apri" = "Discard Changes and Open";
 "Scegli sorgente o applica timbro" = "Choose Source or Apply Stamp";
 "Scegli un nome diverso: l’originale deve restare intatto." = "Choose a different name to keep the original intact.";
 "Sezione aurea" = "Golden Ratio";
@@ -149,29 +147,23 @@
 "%d file esistono già nella cartella." = "%d files already exist in the folder.";
 "%d file non importati:" = "%d files not imported:";
 "%d foto non esportate:" = "%d photos not exported:";
-"Aggiungere le foto al set aperto?" = "Add the photos to the open set?";
-"Aggiungi al set" = "Add to Set";
-"Alcune foto hanno modifiche non esportate. Il set non viene salvato: uscendo le perderai." = "Some photos have changes that haven’t been exported. The set isn’t saved, so quitting will discard them.";
-"Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia." = "Some photos have changes that haven’t been exported. Replacing the set will discard those changes and their history.";
 "Apri" = "Open";
 "Apri immagini…" = "Open Images…";
-"Esci" = "Quit";
 "Esporta %d foto, ciascuna con il proprio formato social." = "Export %d photos, each with its own social format.";
 "Esporta qui" = "Export Here";
 "Esporta tutto…" = "Export All…";
-"Esportare le modifiche prima di sostituire il set?" = "Export your changes before replacing the set?";
 "Esportata" = "Exported";
 "Esportate %d foto su %d in %@" = "Exported %d of %d photos to %@";
 "Esportazione %d di %d…" = "Exporting %d of %d…";
 "Foto %d di %d" = "Photo %d of %d";
-"Foto nel set: %d · aggiunte: %d" = "Photos in set: %d · added: %d";
+"Foto nel progetto: %d · aggiunte: %d" = "Photos in project: %d · added: %d";
 "Foto precedente" = "Previous Photo";
 "Foto successiva" = "Next Photo";
 "Importazione %d di %d…" = "Importing %d of %d…";
 "Importazione…" = "Importing…";
-"Le foto scelte sono già nel set." = "The chosen photos are already in the set.";
+"Le foto scelte sono già nel progetto." = "The chosen photos are already in the project.";
 "Le modifiche non esportate andranno perse. Il file sul Mac resta dov’è." = "Unexported changes will be lost. The file stays where it is on your Mac.";
-"L’originale resta intatto. Le modifiche restano in memoria finché sostituisci il set o chiudi l’app." = "Your originals stay intact. Changes stay in memory until you replace the set or quit the app.";
+"Gli originali restano intatti. Le modifiche si salvano nel progetto." = "Your originals stay intact. Changes are saved in the project.";
 "Mantieni entrambi" = "Keep Both";
 "Mantieni entrambi aggiunge un numero al nome delle nuove copie. Gli originali non vengono mai sostituiti." = "Keep Both adds a number to the names of the new copies. Originals are never replaced.";
 "Modificata, non esportata" = "Edited, not exported";
@@ -180,15 +172,12 @@
 "Nessuna immagine trovata." = "No images found.";
 "Nessuna modifica" = "No edits";
 "Pellicola" = "Filmstrip";
-"Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "You can add them to the open photos, or close the current set and open only the new ones.";
-"Rimuovere la foto dal set?" = "Remove the photo from the set?";
+"Rimuovere la foto dal progetto?" = "Remove the photo from the project?";
 "Rimuovi" = "Remove";
-"Rimuovi dal set" = "Remove from Set";
+"Rimuovi dal progetto" = "Remove from Project";
 "Scegli una o più foto, oppure una cartella." = "Choose one or more photos, or a folder.";
 "Sostituisci" = "Replace";
-"Sostituisci il set" = "Replace Set";
 "Trascina qui una o più foto oppure aprile dal Mac.\nScegli un formato e trova la tua inquadratura." = "Drag one or more photos here or open them from your Mac.\nChoose a format and find your composition.";
-"Uscire senza esportare?" = "Quit without exporting?";
 "Griglia del ritaglio" = "Crop Grid";
 "Selezione ritaglio" = "Crop Selection";
 "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%." = "Drag inside the selection to move it; the arrow keys move it by 1%.";
@@ -223,7 +212,6 @@
 "Non disponibile: file diverso" = "Unavailable: different file";
 "«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "“%@” ejected: the open photo stays editable until you switch photos.";
 "%d foto non disponibili saltate." = "%d unavailable photos skipped.";
-"%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d edited photos are unavailable and can’t be exported until you reinsert the disk.";
 
 /* Copia all’import (F-17) */
 "Copia qui" = "Copy Here";
@@ -237,9 +225,8 @@
 "Interruzione della copia…" = "Stopping the copy…";
 "Attendi la fine della copia o interrompila." = "Wait for the copy to finish or stop it.";
 "Interrompi copia" = "Stop Copying";
-"Le foto già copiate entrano nel set; le altre restano sul disco." = "Photos already copied join the set; the others stay on the disk.";
+"Le foto già copiate entrano nel progetto; le altre restano sul disco." = "Photos already copied join the project; the others stay on the disk.";
 "Importare le foto dal disco esterno?" = "Import the photos from the external disk?";
-"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "The photos are on a card or an external disk. You can add them to the open photos, or close the current set and open only the new ones.";
 "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso." = "The photos are on a card or an external disk. If you copy them to your Mac, you can keep editing them after you eject it.";
 "Copia le foto sul Mac prima di importarle" = "Copy the photos to your Mac before importing them";
 "Dopo sceglierai la cartella. Gli originali restano sul disco." = "You’ll choose the folder next. The originals stay on the disk.";
@@ -247,3 +234,23 @@
 "Il progetto è stato creato con una versione più recente di SocialFrame." = "This project was created with a newer version of SocialFrame.";
 "Il progetto è danneggiato e non si può aprire." = "The project is damaged and can’t be opened.";
 "Formato non più nel catalogo" = "Format no longer in the catalog";
+
+/* Progetti e finestre (#37, ADR-022) */
+"Nuovo progetto" = "New Project";
+"Apri…" = "Open…";
+"Chiudi" = "Close";
+"Salva…" = "Save…";
+"Duplica" = "Duplicate";
+"Salva con nome…" = "Save As…";
+"Rinomina…" = "Rename…";
+"Sposta in…" = "Move To…";
+"Ripristina a" = "Revert To";
+"Ultimo salvataggio" = "Last Saved";
+"Sfoglia tutte le versioni…" = "Browse All Versions…";
+"Aggiungere le foto al progetto?" = "Add the photos to the project?";
+"Aggiungi al progetto" = "Add to Project";
+"Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto. Questo progetto resta com’è." = "You can add them to this project or open them in a new project. This project stays as it is.";
+"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto." = "The photos are on a card or an external disk. You can add them to this project or open them in a new project.";
+"Ricerca degli originali…" = "Looking for the originals…";
+"«%@» è cambiato dopo l’ultimo salvataggio del progetto." = "“%@” changed after the project was last saved.";
+"Scegli un progetto, una o più foto, oppure una cartella." = "Choose a project, one or more photos, or a folder.";

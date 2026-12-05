@@ -62,7 +62,7 @@ struct VolumeKey: Hashable {
 
 /// Disponibilità dell'originale di una foto del set (F-16). Come la valutazione (ADR-018) non è
 /// una modifica: fuori da snapshot, cronologia, stato di esportazione ed export.
-enum PhotoAvailability: Equatable {
+enum PhotoAvailability: Equatable, Sendable {
     case available
     /// Il volume dell'originale non è montato.
     case volumeEjected(name: String)
@@ -96,29 +96,37 @@ enum PhotoAvailability: Equatable {
     }
 }
 
-/// Osserva montaggio, smontaggio e rinomina dei volumi e li inoltra al model (F-16). Il model
-/// non conosce `NSWorkspace`: i test chiamano direttamente i suoi metodi.
+/// Osserva montaggio, smontaggio e rinomina dei volumi e li inoltra ai model di tutti i progetti
+/// aperti (F-16, #37): uno solo per l'app, posseduto dall'`AppDelegate`. Il model non conosce
+/// `NSWorkspace`: i test chiamano direttamente i suoi metodi.
 @MainActor
 final class VolumeMonitor {
     private let center: NotificationCenter
     private let observers: [NSObjectProtocol]
 
-    init(model: EditorModel, center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+    /// `models` si legge a ogni evento: un progetto aperto dopo riceve i successivi.
+    init(models: @escaping @MainActor () -> [EditorModel],
+         center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         self.center = center
         var observers: [NSObjectProtocol] = []
-        observers.append(center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak model] note in
+        observers.append(center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { note in
             guard let url = Self.volume(note) else { return }
-            MainActor.assumeIsolated { model?.volumeDidUnmount(at: url) }
+            MainActor.assumeIsolated { models().forEach { $0.volumeDidUnmount(at: url) } }
         })
-        observers.append(center.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak model] note in
+        observers.append(center.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { note in
             guard let url = Self.volume(note) else { return }
-            MainActor.assumeIsolated { model?.volumeDidMount(at: url) }
+            MainActor.assumeIsolated { models().forEach { $0.volumeDidMount(at: url) } }
         })
-        observers.append(center.addObserver(forName: NSWorkspace.didRenameVolumeNotification, object: nil, queue: .main) { [weak model] note in
+        observers.append(center.addObserver(forName: NSWorkspace.didRenameVolumeNotification, object: nil, queue: .main) { note in
             guard let old = Self.volume(note, NSWorkspace.oldVolumeURLUserInfoKey), let new = Self.volume(note) else { return }
-            MainActor.assumeIsolated { model?.volumeDidRename(from: old, to: new) }
+            MainActor.assumeIsolated { models().forEach { $0.volumeDidRename(from: old, to: new) } }
         })
         self.observers = observers
+    }
+
+    /// Un solo progetto (test).
+    convenience init(model: EditorModel, center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        self.init(models: { [weak model] in model.map { [$0] } ?? [] }, center: center)
     }
 
     nonisolated private static func volume(_ note: Notification, _ key: String = NSWorkspace.volumeURLUserInfoKey) -> URL? {

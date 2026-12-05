@@ -1,8 +1,10 @@
 import AppKit
+import SwiftUI
+import Combine
 import os
 
-// Documento del progetto `.socialframe` (#43, passo 2 di #33, ADR-022 in proposta). Solo lettura e
-// scrittura: finestre, menu e instradamento dei file aperti arrivano nei passi successivi (#37).
+// Documento del progetto `.socialframe` (ADR-022 in proposta): lettura e scrittura (#43), una
+// finestra per progetto con la `EditorView` ospitata e i servizi del model (#37).
 //
 // Regole che il resto del documento deve rispettare:
 // - nessun `UndoManager`: la cronologia resta quella del model (ADR-014) e lo stato modificato
@@ -33,8 +35,6 @@ public final class SocialFrameProject: NSDocument {
         try package.write(to: url, options: [], originalContentsURL: original)
     }
 
-    let model: EditorModel
-
     private struct WriteState: Sendable {
         /// Fotografia presa sul MainActor per la scrittura asincrona che sta per partire.
         var pending: ProjectWrite?
@@ -42,23 +42,111 @@ public final class SocialFrameProject: NSDocument {
     }
 
     private let writeState = OSAllocatedUnfairLock(initialState: WriteState())
+    /// Contenuto letto fuori dal MainActor, in attesa del model (#37).
+    private let pendingRead = OSAllocatedUnfairLock<ProjectContents?>(initialState: nil)
 
     var packageWriter: PackageWriter {
         get { writeState.withLock { $0.writer } }
         set { writeState.withLock { $0.writer = newValue } }
     }
 
+    /// Model del progetto, creato al primo uso sul MainActor. Con la lettura concorrente
+    /// `NSDocumentController` crea il documento e chiama `read(from:ofType:)` fuori dal main
+    /// thread: lì non si tocca nessun oggetto del MainActor, e il contenuto letto aspetta qui.
+    private var storedModel: EditorModel?
+
     /// Il documento possiede il model senza osservarlo (ADR-016): segnare il documento come
     /// modificato non passa da SwiftUI.
-    init(model: EditorModel) {
-        self.model = model
-        super.init()
-        model.onPersistentChange = { [weak self] in self?.updateChangeCount(.changeDone) }
+    var model: EditorModel {
+        if let storedModel { return storedModel }
+        let model = EditorModel()
+        storedModel = model
+        connect(model)
+        if let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) {
+            model.restore(from: contents)
+        }
+        return model
     }
 
-    /// Usato da `NSDocumentController` (Nuovo e Apri).
-    public override convenience init() {
-        self.init(model: EditorModel())
+    /// Il model se esiste già, senza crearlo (instradamento, volumi, export degli altri progetti).
+    var loadedModel: EditorModel? { storedModel }
+
+    private(set) lazy var viewState = EditorViewState()
+    private(set) lazy var menu = EditorMenuState(model: model)
+
+    /// Documento con un model già pronto (test).
+    init(model: EditorModel) {
+        storedModel = model
+        super.init()
+        connect(model)
+    }
+
+    /// Usato da `NSDocumentController` (Nuovo e Apri), anche fuori dal main thread con la lettura
+    /// concorrente: non crea nulla del MainActor.
+    public override init() {
+        super.init()
+    }
+
+    private func connect(_ model: EditorModel) {
+        model.onPersistentChange = { [weak self] in self?.persistentChange() }
+        model.routeOpenedURLs = { [weak model] urls in ProjectOpener.system.open(urls, photosInto: model) }
+        model.onNewProject = { urls, copy in ProjectOpener.system.newProject(with: urls, copy: copy) }
+        model.otherProjectOriginals = { [weak self] in
+            Self.originals(of: NSDocumentController.shared.documents, excluding: self)
+        }
+    }
+
+    /// Originali di tutti i progetti aperti tranne uno: l'export di quello non li sovrascrive.
+    static func originals(of documents: [NSDocument], excluding project: SocialFrameProject?) -> [URL] {
+        documents.compactMap { $0 as? SocialFrameProject }.filter { $0 !== project }
+            .flatMap { $0.loadedModel.map { $0.items.map(\.url) + [$0.sourceURL].compactMap { $0 } } ?? [] }
+    }
+
+    /// Un progetto "Senza titolo" senza foto non è mai modificato (ADR-022): si chiude senza
+    /// domande e non lascia file. Ogni altra modifica persistente segna il documento.
+    private func persistentChange() {
+        if fileURL == nil, model.items.isEmpty {
+            if isDocumentEdited { updateChangeCount(.changeCleared) }
+        } else {
+            updateChangeCount(.changeDone)
+        }
+    }
+
+    // MARK: - Stato per i menu
+
+    /// Pubblicata quando cambiano lo stato modificato, il file o il nome: `ActiveProject`
+    /// ricalcola l'abilitazione dei comandi documento.
+    static let stateDidChangeNotification = Notification.Name("SocialFrameProjectStateDidChange")
+
+    private nonisolated func postStateChange() {
+        let document = self
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Self.stateDidChangeNotification, object: document)
+        }
+    }
+
+    public override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        postStateChange()
+    }
+
+    /// Percorso della fine di un salvataggio: segna salvate le modifiche contate all'inizio.
+    public override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
+        super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
+        postStateChange()
+    }
+
+    public nonisolated override var fileURL: URL? {
+        didSet { postStateChange() }
+    }
+
+    // MARK: - Finestra
+
+    /// Una finestra per progetto (ADR-022), con la `EditorView` ospitata.
+    public override func makeWindowControllers() {
+        let controller = ProjectWindowController(project: self)
+        addWindowController(controller)
+        model.hostWindow = controller.window
     }
 
     // MARK: - Comportamento di sistema
@@ -67,24 +155,34 @@ public final class SocialFrameProject: NSDocument {
     /// comportamento di sistema senza override (decisione del 4 dicembre 2026).
     public override class var autosavesInPlace: Bool { true }
 
-    /// Lettura sul MainActor: il model si crea e si aggiorna solo lì. La decodifica del JSON e
-    /// delle miniature avviene in `read(from:ofType:)`, prima di toccare il model.
-    public override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { false }
+    /// Lettura fuori dal MainActor (#37): con 500 foto lettura del pacchetto e decodifica di JSON
+    /// e miniature costano centinaia di millisecondi (`docs/verifica.md`). Il model riceve il
+    /// contenuto sul MainActor.
+    public override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { true }
 
     // MARK: - Lettura
 
-    /// Legge e decodifica il pacchetto, poi lo applica al model. Un errore di formato (JSON
-    /// corrotto, versione futura) arriva al documento con il messaggio localizzato di
-    /// `ProjectFileError`; il file non si tocca e il model resta com'era.
+    /// Legge e decodifica il pacchetto (JSON e miniature), anche fuori dal main thread, e lo
+    /// consegna al model sul MainActor: subito se si è già sul main thread (Ripristina, test),
+    /// altrimenti alla creazione del model o al giro successivo del main thread. Un errore di
+    /// formato (JSON corrotto, versione futura) arriva al documento con il messaggio localizzato
+    /// di `ProjectFileError`; il file non si tocca, nessuna finestra si apre e il model resta
+    /// com'era.
     public nonisolated override func read(from url: URL, ofType typeName: String) throws {
         let contents = try ProjectPackage.read(url)
+        pendingRead.withLock { $0 = contents }
         if Thread.isMainThread {
-            MainActor.assumeIsolated { model.restore(from: contents) }
+            MainActor.assumeIsolated { deliverPendingRead() }
         } else {
-            // Non succede con `canConcurrentlyReadDocuments` falso: nessun model toccato fuori
-            // dal MainActor.
-            DispatchQueue.main.sync { MainActor.assumeIsolated { model.restore(from: contents) } }
+            let document = self
+            DispatchQueue.main.async { MainActor.assumeIsolated { document.deliverPendingRead() } }
         }
+    }
+
+    /// Applica il contenuto letto se il model esiste già; altrimenti lo prenderà alla creazione.
+    private func deliverPendingRead() {
+        guard let storedModel, let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) else { return }
+        storedModel.restore(from: contents)
     }
 
     // MARK: - Scrittura
@@ -133,4 +231,63 @@ public final class SocialFrameProject: NSDocument {
         let package = try ProjectPackage.fileWrapper(for: write.snapshot, projectURL: write.destination)
         try writer(package, url, absoluteOriginalContentsURL)
     }
+}
+
+// MARK: - Finestra del progetto
+
+/// Finestra AppKit che ospita la `EditorView` (prototipo #42): toolbar, sidebar, inspector e
+/// pellicola SwiftUI arrivano nella finestra con il bridging delle sole toolbar. Il titolo è il
+/// nome del progetto (anche "Senza titolo"), con l'icona e il menu del titolo di sistema; il
+/// sottotitolo dice foto e formato.
+final class ProjectWindowController: NSWindowController {
+    static let initialSize = NSSize(width: 1280, height: 820)
+    static let minimumSize = NSSize(width: 1020, height: 680)
+
+    /// Sottotitolo osservato come porzione (ADR-016): cambia solo con foto o formato, mai
+    /// durante un trascinamento.
+    private let subtitle: ModelSlice<String>
+    private var observation: AnyCancellable?
+
+    init(project: SocialFrameProject) {
+        let model = project.model
+        // La dimensione minima data dal window controller viene azzerata dal bridging: la
+        // decide la vista, con `sizingOptions` (#42).
+        let root = EditorView(model: model, viewState: project.viewState)
+            .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+        let hosting = NSHostingController(rootView: root)
+        hosting.sceneBridgingOptions = [.toolbars]
+        hosting.sizingOptions = [.minSize]
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.initialSize),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.contentViewController = hosting
+        // Il titolo segue il documento, mai il titolo della vista ospitata (nel prototipo un
+        // "Senza titolo" prendeva il nome della foto).
+        window.unbind(.title)
+        window.toolbarStyle = .unified
+        window.setContentSize(Self.initialSize)
+        // `shouldCascadeWindows` vale solo per le finestre caricate da un nib: qui la cascata si
+        // fa a mano rispetto alla finestra di progetto più avanti. Il ripristino dopo il riavvio
+        // reimposta poi la posizione salvata.
+        Self.place(window, after: NSApp.orderedWindows.first { $0.isVisible && $0.windowController is ProjectWindowController })
+        subtitle = ModelSlice(model: model, read: { $0.windowSubtitle })
+        super.init(window: window)
+        window.subtitle = subtitle.values
+        observation = subtitle.$values.dropFirst().sink { [weak window] value in
+            if window?.subtitle != value { window?.subtitle = value }
+        }
+    }
+
+    /// Nuova finestra a cascata sotto e a destra di `previous`, entro lo schermo; senza finestre
+    /// di progetto al centro.
+    static func place(_ window: NSWindow, after previous: NSWindow?) {
+        guard let previous else { window.center(); return }
+        // La prima chiamata mette l'angolo in alto a sinistra su quello della finestra precedente
+        // e restituisce il punto spostato; la seconda ve la porta.
+        let next = window.cascadeTopLeft(from: NSPoint(x: previous.frame.minX, y: previous.frame.maxY))
+        _ = window.cascadeTopLeft(from: next)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) non usato") }
 }

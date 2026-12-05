@@ -268,16 +268,14 @@ final class VolumeAvailabilityTests: XCTestCase {
         XCTAssertNotNil(model.document)
     }
 
-    func testUnavailableEditedPhotosStayProtected() async throws {
+    func testUnavailableEditedPhotosKeepTheirEdits() async throws {
         let (model, _) = try await cardSet()
         model.select(model.items[1].id); try await settled(model)
         model.rotate()
         model.select(model.items[2].id); try await settled(model)
         try eject(model)
-        XCTAssertTrue(model.hasUnexportedItems, "Reinserting the card still allows exporting them")
-        XCTAssertEqual(model.unavailableProtectedCount, 2)
-        model.setRating(.rejected, for: model.items[1].id)
-        XCTAssertEqual(model.unavailableProtectedCount, 1, "Rejected photos are not protected (ADR-018)")
+        XCTAssertEqual(model.photoStatus(of: model.items[1]), .edited, "Reinserting the card still allows exporting them")
+        XCTAssertNotEqual(model.items[1].edit, EditState())
     }
 
     func testExportAllSkipsUnavailablePhotosButExportsTheOpenOne() async throws {
@@ -325,29 +323,22 @@ final class VolumeAvailabilityTests: XCTestCase {
         XCTAssertTrue(value.contains("SCHEDA"))
     }
 
-    func testExportAndOpenIsOffWhenOnlyUnavailablePhotosAreProtected() async throws {
+    func testNewProjectFromAnUnavailableSelectionLeavesTheSetIntact() async throws {
         let (model, _) = try await cardSet()
         try eject(model)
         model.select(model.items[1].id); try await settled(model)
         XCTAssertNil(model.document)
+        var requested: [[URL]] = []
+        model.onNewProject = { urls, _ in requested.append(urls) }
+        let before = model.items.map(\.url)
         let fresh = try sample("new.png", in: folder)
         model.open([fresh])
-        model.replaceSetWithPendingImport()
-        XCTAssertTrue(model.showReplacementConfirmation, "The rotated photo is still protected")
-        XCTAssertFalse(model.canExportBeforeReplacing, "Nothing that can be read is left to export")
-
-        model.exportAndOpenPendingImage()
-        XCTAssertTrue(model.showReplacementConfirmation, "A stale click never drops the pending import")
-        XCTAssertFalse(model.isExporting)
-        model.discardAndOpenPendingImage()
+        XCTAssertTrue(model.showImportChoice)
+        model.newProjectWithPendingImport()
         try await settled(model)
-        XCTAssertEqual(model.items.map(\.url.lastPathComponent), ["new.png"])
-    }
-
-    func testExportAndOpenStaysOnWhileTheOpenPhotoCanBeExported() async throws {
-        let (model, _) = try await cardSet()
-        try eject(model)
-        XCTAssertTrue(model.canExportBeforeReplacing, "The open photo is edited and still in memory")
+        XCTAssertEqual(requested, [[fresh]])
+        XCTAssertEqual(model.items.map(\.url), before, "The starting project is unchanged")
+        XCTAssertEqual(model.selectedIndex, 1)
     }
 
     func testReadErrorOnAnotherPhotoKeepsTheUnavailableSelection() async throws {

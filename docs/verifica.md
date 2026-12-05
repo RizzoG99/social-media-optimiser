@@ -1,5 +1,41 @@
 # Verifica della versione 0.1
 
+## Finestre dei progetti, menu, instradamento e originali (#37) — 5 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1 (26B131).
+
+- `swift test --enable-code-coverage`: **216 test, 0 errori** dopo le correzioni del collaudo (186 SocialFrame di cui 1 saltato, la misura su 500 foto che gira solo con `SOCIALFRAME_BENCHMARK=1`; 30 SocialCore). Test del model e del documento, non XCUITest. Nuovi o riscritti:
+  - `MultiProjectTests` (14): ricerca degli originali con un file system simulato (volume assente con il nome dal segnalibro, file diverso, file cambiato al suo posto, segnalibro scaduto o spostato rigenerato, percorso relativo prima dell'assoluto); segnalibro reale che segue un file spostato; riapertura nel model che applica gli esiti senza segnare modifiche e scarta la ricerca lenta di un'apertura precedente; `ActiveProject` con due finestre reali (non mostrate) e una finestra che non è un progetto; abilitazione dei comandi documento; titolo della finestra = nome del progetto, mai la foto; progetto vuoto mai modificato; export che non sovrascrive gli originali di un altro progetto; un solo `VolumeMonitor` per due progetti; lettura fuori dal main thread consegnata al model.
+  - `FinderOpenTests` (13, riscritto; 4 aggiunti dopo il collaudo per avvio e cascata): divisione pura progetti/foto, un solo nuovo progetto per i file del Finder, destinatario letto prima di aprire i progetti, solo progetti senza progetto vuoto, domanda Aggiungi/Nuovo progetto, trascinamento sulla finestra, `expand` che non entra nei pacchetti, clic sul Dock senza finestre.
+  - `ImportCopyTests`: Nuovo progetto con e senza copia, copia annullata o interrotta nel nuovo progetto con il progetto di partenza identico.
+  - Rivisti per la rimozione di Sostituisci e dell'avviso di uscita: `PhotoSetModelTests`, `PhotoRatingTests`, `VolumeAvailabilityTests`, `UXRegressionTests`, `EditorShellTests`.
+- `./scripts/build-app.sh` e `xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Release -derivedDataPath .build/xcode build`: completati. `InfoPlist.strings` it/en è nelle cartelle `.lproj` del bundle di `build-app.sh` e nei gruppi varianti del progetto Xcode; dopo `lsregister -f` LaunchServices registra per `it.socialframe.project` la descrizione "SocialFrame Project" (en) / "Progetto SocialFrame" (it). `mdls` su un pacchetto in `/private/tmp` riporta "Folder" perché Spotlight non indicizza quella cartella: il nome nel Finder non è stato visto.
+- **Misure su 500 foto** (`SOCIALFRAME_BENCHMARK=1 swift test --filter ProjectBenchmarkTests`, build di debug, `DispatchTime`, 500 PNG 320 × 240 con miniatura, segnalibro, identità e un timbro clone; pacchetto 2,4 MB). Due esecuzioni:
+  - Fuori dal MainActor: codifica del pacchetto 61–62 ms, scrittura 81–83 ms; lettura `FileWrapper` 55–184 ms (cache del disco), decodifica JSON 31–55 ms, JSON + miniature 95–115 ms; risoluzione dei segnalibri 14 ms, lettura delle identità 25 ms.
+  - Sul MainActor: `restore(from:)` 19–23 ms (una volta all'apertura), fotografia per il salvataggio 0,5 ms, porzioni di ADR-016 ricalcolate a ogni evento del model 1,5 ms, di cui pellicola 1,1 ms.
+  - Render, per confronto (fuori dal MainActor nell'app): un fotogramma dell'anteprima a 1400 px da una foto di 12 MP con raddrizzamento 6,8 ms (media di 10, dopo un primo render di riscaldamento). Una sola esecuzione.
+  - Conseguenze: lettura e decodifica (150–300 ms) sul MainActor avrebbero bloccato tutte le finestre all'apertura, da qui `canConcurrentlyReadDocuments` vero; la ricerca degli originali (circa 40 ms) è fuori dal MainActor; il salvataggio automatico durante il pan costa 0,5 ms di MainActor. Rispetto ad ADR-016, che esclude toolbar e menu dagli eventi di pan, resta la porzione della pellicola: con 500 foto rifà 500 celle a ogni evento (circa 1,1 ms in debug, un ottavo del fotogramma a 120 Hz). Non è cambiata con #37; se servisse, la cella si potrebbe aggiornare solo per la foto attiva. Instruments non usato.
+- **App reale, collaudo del supervisore** (macOS 27.2.1, sistema in inglese, 5 dicembre 2026; non XCUITest). Verificati:
+  - titolo "Senza titolo" e sottotitolo con foto e formato;
+  - menu File: Nuovo progetto, Apri…, Chiudi, Salva…, Duplica, Salva con nome…, Rinomina…, Sposta in…, Ripristina a, Esporta…, Esporta tutto…;
+  - Salva con nome in una cartella: pacchetto con il solo JSON e 3 miniature, percorsi relativi;
+  - Chiudi di un progetto con nome senza domande;
+  - riapertura dal Finder (`open`): foto attiva, formato e raddrizzamento come salvati, PNG esportati identici, Annulla disattivato;
+  - due e tre progetti: Ruota 90° applicato solo alla finestra principale;
+  - una foto aperta in un progetto vuoto si importa senza domande; in un progetto con foto compare Aggiungi al progetto / Nuovo progetto / Annulla, e Nuovo progetto lascia intatto il progetto di partenza;
+  - chiusura di un "Senza titolo" con foto e ⌘Q: foglio di sistema Elimina/Annulla/Salva; Annulla annulla l'uscita;
+  - salvataggio automatico su disco dopo circa 15 s;
+  - `kill -9` dopo il salvataggio automatico: progetti con nome e senza titolo ripristinati con le loro modifiche;
+  - scheda exFAT simulata: foglio di copia con Aggiungi al progetto / Nuovo progetto, espulsione segnalata, riapertura del progetto senza scheda con "Reinserisci «SCHEDA37»" e la miniatura salvata, e reinserendola la foto torna modificabile;
+  - uscita con ⌘Q senza perdite.
+- **Non verificati nell'app reale:** Sfoglia tutte le versioni e ripristino di una versione; Salva con nome dopo l'espulsione del volume del progetto; cambio di finestra con un foglio aperto e chiusura del progetto attivo; vetro su macOS 14/15.
+- **Difetti trovati dal collaudo e corretti:**
+  - Dopo `kill -9` tornavano i due progetti più un terzo "Senza titolo" vuoto. Causa, vista con un `Logger` temporaneo: un progetto con file, ripristinato (`reopenDocument`) o aperto dal Finder (`openDocument`, senza passare da `application(_:open:)`), entra in `documents` solo a lettura concorrente finita, dopo la decisione dell'avvio; un "Senza titolo" ripristinato entra subito. Ora `ProjectDocumentController` conta le aperture in corso e l'avvio decide solo dopo il ripristino e senza aperture in corso. Ricontrollato nel bundle di `build-app.sh`: aperto un progetto con nome, atteso 25 s, `kill -9` e riavvio; la decisione arriva dopo la riapertura con 2 documenti e nessun progetto in più. Nuovi test in `FinderOpenTests` (attesa delle aperture, apertura fallita senza progetti, una sola decisione).
+  - Finestre sovrapposte (tre progetti tutti a x 61, y 162): `shouldCascadeWindows` vale solo per finestre da nib. Ora ogni finestra nuova scende a cascata dalla finestra di progetto visibile più in alto (test con finestre reali non mostrate). Cascata non riguardata a schermo dopo la correzione.
+  - Nota dell'inspector ("Le modifiche restano in memoria finché non sostituisci il set o esci dall'app") superata da F-18: ora "Gli originali restano intatti. Le modifiche si salvano nel progetto." (en "Your originals stay intact. Changes are saved in the project.").
+  - Etichette con "set" visibili all'utente portate a "progetto", it/en: Rimuovi dal progetto (Remove from Project, menu Immagine e menu contestuale della pellicola), conferma "Rimuovere la foto dal progetto?", stato "Foto nel progetto: %d · aggiunte: %d", "Le foto scelte sono già nel progetto." e l'aiuto della copia interrotta "Le foto già copiate entrano nel progetto…".
+- Osservato nei test con finestre reali non mostrate: il minimo del contenuto della finestra è 1020 × 732, perché all'altezza minima di 680 del frame SwiftUI (`sizingOptions = [.minSize]`) AppKit aggiunge la toolbar unificata sopra il contenuto (`fullSizeContentView`). AppKit abilita Ripristina a › Ultimo salvataggio anche subito dopo un salvataggio senza modifiche in sospeso; i menu seguono la sua convalida.
+
 ## Documento del progetto senza finestre (#43) — 4 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1. Nessun cambiamento visibile: nessun percorso dell'app crea o apre ancora un progetto.

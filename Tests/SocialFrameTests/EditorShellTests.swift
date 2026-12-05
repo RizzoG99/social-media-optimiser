@@ -51,10 +51,10 @@ final class EditorShellTests: XCTestCase {
         }
     }
 
-    func testWindowTitleIsTheDocumentAndSubtitleCarriesFormatAndPixels() async throws {
+    /// Il titolo è il nome del progetto (ProjectWindowTests); il sottotitolo dice foto e formato.
+    func testWindowSubtitleCarriesPhotoFormatAndPixels() async throws {
         let model = EditorModel()
-        XCTAssertEqual(model.windowTitle, L10n.text("Nessuna foto"))
-        XCTAssertNotEqual(model.windowTitle, "SocialFrame")
+        XCTAssertEqual(model.windowSubtitle, L10n.text("Nessuna foto"))
         let preset = try XCTUnwrap(Preset.all.first { $0.id == "instagram-portrait" })
         let subtitle = preset.windowSubtitle
         XCTAssertTrue(subtitle.hasPrefix(preset.localizedName + " · "), subtitle)
@@ -66,7 +66,7 @@ final class EditorShellTests: XCTestCase {
         for _ in 0..<500 where model.isLoading || model.document == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(model.windowTitle, "horizon-level.png")
+        XCTAssertEqual(model.windowSubtitle, "horizon-level.png · " + model.preset.windowSubtitle)
     }
 
     /// `L10n.text` mostra la chiave italiana se manca la traduzione: ogni chiave

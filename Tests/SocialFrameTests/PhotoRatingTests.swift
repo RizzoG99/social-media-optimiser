@@ -76,7 +76,6 @@ final class PhotoRatingTests: XCTestCase {
         XCTAssertFalse(model.canUndo, "A rating is not undoable")
         XCTAssertEqual(model.edit, edit)
         XCTAssertEqual(model.photoStatus(of: model.items[0]), status)
-        XCTAssertFalse(model.hasUnexportedItems, "Ratings alone do not trigger the quit warning")
         model.undo()
         XCTAssertEqual(model.selectedRating, .liked, "Undo does not touch the rating")
     }
@@ -117,10 +116,8 @@ final class PhotoRatingTests: XCTestCase {
     func testEditsOfDislikedPhotosAreNotProtected() async throws {
         let (model, _) = try await loadedSet(["a.png", "b.png"])
         model.rotate()
-        XCTAssertTrue(model.hasUnexportedItems)
         model.setRating(.rejected)
         XCTAssertEqual(model.photoStatus(of: model.items[0]), .edited, "The badge still shows the edit")
-        XCTAssertFalse(model.hasUnexportedItems, "Replace and quit no longer ask for a disliked photo")
         model.requestRemoval(of: model.items[0].id)
         XCTAssertFalse(model.showRemovalConfirmation)
         try await settled(model)

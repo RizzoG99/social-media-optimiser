@@ -41,6 +41,9 @@ struct PhotoItem: Identifiable {
     var origin: FileOrigin?
     /// Originale raggiungibile o no (F-16): come la valutazione, non è una modifica.
     var availability = PhotoAvailability.available
+    /// Originale trovato nella stessa posizione ma cambiato dopo l'ultimo salvataggio del
+    /// progetto (#37): resta disponibile, con un avviso nella barra di stato. Mai salvato.
+    var modifiedElsewhere = false
 
     init(id: UUID = UUID(), url: URL, preset: Preset) {
         self.id = id
@@ -91,7 +94,9 @@ enum FilmstripFilter: String, CaseIterable, Identifiable {
     }
 }
 
-enum ImportMode { case append, replace }
+/// Destinazione delle foto scelte con un progetto aperto (ADR-022): il progetto stesso, oppure
+/// un nuovo progetto che lascia intatto quello di partenza.
+enum ImportMode { case append, newProject }
 
 enum ExportConflictResolution { case replace, keepBoth }
 
@@ -170,11 +175,13 @@ enum ExportPlan {
 
 enum PhotoImport {
     /// Espande le cartelle (solo primo livello, file immagine visibili, ordine del Finder)
-    /// e conserva l'ordine dei file scelti. Non decodifica nulla.
+    /// e conserva l'ordine dei file scelti. Non decodifica nulla. Un pacchetto (un progetto
+    /// `.socialframe`, una libreria) non è una cartella di foto: non si apre e non si importa.
     static func expand(_ urls: [URL]) -> [URL] {
         let manager = FileManager.default
         var result: [URL] = []
         for url in urls {
+            if OpenRouting.isPackage(url) { continue }
             var isDirectory: ObjCBool = false
             if manager.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
                 let access = url.startAccessingSecurityScopedResource()
