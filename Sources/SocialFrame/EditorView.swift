@@ -71,7 +71,7 @@ struct EditorView: View {
                onDismiss: model.externalImportSheetDidClose) {
             ExternalImportSheet(model: model, hasItems: state.hasItems, copy: state.copyBeforeImport)
         }
-        .confirmationDialog("Rimuovere la foto dal set?", isPresented: model.binding(\.showRemovalConfirmation), titleVisibility: .visible) {
+        .confirmationDialog("Rimuovere la foto dal progetto?", isPresented: model.binding(\.showRemovalConfirmation), titleVisibility: .visible) {
             Button("Rimuovi", role: .destructive, action: model.confirmRemoval)
             Button("Annulla", role: .cancel, action: model.cancelRemoval)
         } message: {
@@ -223,7 +223,7 @@ struct EditorStatusBar: View {
             if state.isCopying {
                 Button("Interrompi copia", action: model.cancelCopy)
                     .buttonStyle(.link)
-                    .help("Le foto già copiate entrano nel set; le altre restano sul disco.")
+                    .help("Le foto già copiate entrano nel progetto; le altre restano sul disco.")
             }
             Spacer(minLength: 12)
             if let position = state.position {
@@ -887,7 +887,7 @@ struct EditorInspector: View {
         } header: {
             Text(L10n.text("Esportazione"))
         } footer: {
-            Text("L’originale resta intatto. Le modifiche restano in memoria finché sostituisci il set o chiudi l’app.")
+            Text("Gli originali restano intatti. Le modifiche si salvano nel progetto.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

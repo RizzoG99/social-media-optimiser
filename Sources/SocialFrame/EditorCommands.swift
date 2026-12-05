@@ -182,7 +182,7 @@ struct EditorCommands: Commands {
             Button("Non mi piace e vai alla successiva") { model.setRating(.rejected, advance: true) }
                 .keyboardShortcut("x", modifiers: .shift).disabled(noProject || !state.canRate)
             Divider()
-            Button("Rimuovi dal set") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
+            Button("Rimuovi dal progetto") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
                 .disabled(noProject || !state.hasSelection || state.isExporting)
         }
     }

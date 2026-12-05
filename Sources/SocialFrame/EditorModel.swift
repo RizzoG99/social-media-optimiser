@@ -672,10 +672,10 @@ final class EditorModel: ObservableObject {
                     + failures.map { $0.name + ": " + $0.message }.joined(separator: "\n")
             }
             if added == 0 {
-                status = duplicates > 0 && failures.isEmpty ? L10n.text("Le foto scelte sono già nel set.")
+                status = duplicates > 0 && failures.isEmpty ? L10n.text("Le foto scelte sono già nel progetto.")
                     : L10n.text("Impossibile aprire l’immagine.")
             } else if items.count > 1 {
-                status = L10n.format("Foto nel set: %d · aggiunte: %d", items.count, added)
+                status = L10n.format("Foto nel progetto: %d · aggiunte: %d", items.count, added)
             }
             if let note { status += " · " + note }
         }
