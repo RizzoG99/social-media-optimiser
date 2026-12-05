@@ -2,7 +2,7 @@
 
 ## ADR-022 — Progetti `.socialframe` (bozza: formato, documento, finestre e originali)
 
-**Stato:** proposta, 5 dicembre 2026 (#36, passo 1 di #33; #43, passo 2; #37, passo 3). Questa bozza copre il formato, il model, il documento `NSDocument`, le finestre dei progetti, i menu, l'instradamento dei file aperti e la ricerca degli originali alla riapertura; benvenuto e Recenti (#38) e Individua… (#39) la completeranno, e #41 la porterà ad "accettato" con la nota su ADR-005.
+**Stato:** proposta, 5 dicembre 2026 (#36, passo 1 di #33; #43, passo 2; #37, passo 3; #38 e #39, passi 4 e 5). Questa bozza copre il formato, il model, il documento `NSDocument`, le finestre dei progetti, i menu, l'instradamento dei file aperti, la ricerca degli originali alla riapertura, benvenuto e Recenti, Individua… e i percorsi degli originali; #41 la porterà ad "accettato" con la nota su ADR-005.
 
 **Contesto:** il set vive solo in memoria (ADR-005, ADR-014). Per riprendere una sessione serve un file che descriva foto, modifiche e impostazioni senza copiare gli originali e senza legare il formato ai nomi interni del motore.
 
@@ -49,6 +49,14 @@
 - Stesso volume e stessa posizione (o file seguito dal segnalibro) ma dimensione o data diverse → disponibile, con l'avviso "«nome» è cambiato dopo l'ultimo salvataggio del progetto." nella barra di stato quando la foto si apre (decisione del 3 dicembre 2026).
 - Trovato solo per percorso con un'altra identità → `.different`.
 - Segnalibro scaduto, file spostato o trovato per percorso → segnalibro rigenerato senza segnare il progetto come modificato: si salva con la modifica successiva.
+
+**Decisione (Individua… e percorsi, #39):**
+- **Un solo confronto d'identità** (`OriginalResolver.sameOriginal`): dimensione e data uguali a quelle salvate, su qualunque volume; senza identità salvata o leggibile il file non si considera diverso. Lo usano la ricerca alla riapertura e Individua…, così un file che la riapertura accetterebbe (per esempio la copia su un altro disco) non fa mai chiedere "Usa questo file?". Il controllo di F-16 al cambio foto (`load`) resta più stretto (stesso volume e stesso file), perché lì il file non è stato scelto dall'utente.
+- **Individua…** (`EditorModel.locate`) per una foto non disponibile, anche non selezionata: pannello attaccato a `hostWindow` (scelta iniettabile, `locatePicker`, per i test), poi lettura di identità e segnalibro fuori dal MainActor. Identità uguale → riassegnazione; diversa → domanda "Usa questo file?" (`showLocateConfirmation`, nella porzione della radice), aperta solo dopo che il pannello ha lasciato la finestra, perché AppKit scarta un foglio aperto mentre un altro si chiude (come in ADR-021). Esc passa dal pulsante Annulla; chiudere la domanda non annulla da sé, perché SwiftUI può chiuderla prima di eseguire l'azione di Usa questo file, e una scelta rimasta senza domanda non blocca il prossimo Individua…, che la scarta. Un Individua… alla volta (`isLocating`); non dipende da `canEdit`, falso proprio per queste foto.
+- **Riassegnazione:** percorso, identità letta ora e segnalibro nuovo (anche assente: il vecchio riporterebbe alla riapertura al file di prima, se la scheda torna) con disponibilità ripristinata; una sola segnalazione di modifica persistente, quindi il progetto risulta modificato. La foto selezionata si riapre dal file individuato, anche se era ancora in memoria perché attiva al momento dell'espulsione (canvas ed export non restano sui pixel di prima), con modifiche e cronologia.
+- **Risultati obsoleti:** si conserva il contesto all'avvio (generazione di Individua…, `restoreGeneration`, id, percorso, identità, segnalibro) e si ricontrolla dopo il pannello, dopo la lettura e alla risposta: foto rimossa, tornata disponibile, riferimento cambiato o progetto riaperto → nessun cambiamento. `restore(from:)` chiude un Individua… in corso.
+- **Un originale per foto:** un file che è già l'originale di un'altra foto del progetto si rifiuta, come all'import (`ExportPlan.fileKey`).
+- **Percorsi:** il percorso relativo si calcola dalla destinazione reale della scrittura (`canAsynchronouslyWrite`), quindi Salva con nome lo ricalcola subito e Sposta in e Rinomina, che spostano il pacchetto senza scriverlo, al salvataggio successivo; segnalibro e percorso assoluto vengono dalla foto e non cambiano. Fino a quel salvataggio il percorso relativo salvato è quello vecchio: segnalibro e percorso assoluto trovano comunque l'originale.
 
 **Emendamenti:**
 - **ADR-010:** l'avviso di uscita con modifiche non esportate e la conferma prima di sostituire il set non esistono più; la protezione è il salvataggio automatico del progetto.

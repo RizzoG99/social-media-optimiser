@@ -84,6 +84,14 @@ struct EditorView: View {
         } message: {
             Text("Mantieni entrambi aggiunge un numero al nome delle nuove copie. Gli originali non vengono mai sostituiti.")
         }
+        // Individua… con un file di identità diversa (#39).
+        .confirmationDialog("Usa questo file?", isPresented: model.binding(\.showLocateConfirmation), titleVisibility: .visible) {
+            Button("Usa questo file", action: model.confirmLocate)
+            Button("Annulla", role: .cancel, action: model.cancelLocate)
+        } message: {
+            Text(L10n.format("«%@» ha dimensione o data diverse dall’originale salvato nel progetto. Le modifiche della foto passeranno a questo file.",
+                             state.locateFileName ?? ""))
+        }
         .transaction { transaction in
             if reduceMotion { transaction.animation = nil; transaction.disablesAnimations = true }
         }
@@ -408,11 +416,11 @@ struct EditorCanvas: View {
                     .onAppear { updateFittedScale(fitScale) }
                     .onChange(of: fitScale) { _, scale in updateFittedScale(scale) }
             }
-            .overlay { if let message = model.unavailableMessage { UnavailableNotice(message: message) } }
+            .overlay { if let message = model.unavailableMessage { UnavailableNotice(message: message, locate: locateAction) } }
             .transition(reduceMotion ? .identity : .opacity)
         } else if let message = model.unavailableMessage {
             // Foto non disponibile senza miniatura (F-16): mai l'invito ad aprire foto.
-            UnavailableNotice(message: message)
+            UnavailableNotice(message: message, locate: locateAction)
         } else if model.document == nil {
             ContentUnavailableView {
                 Label("Dai spazio alle tue foto", systemImage: "crop.rotate")
@@ -468,6 +476,12 @@ struct EditorCanvas: View {
 
     /// Scrive la scala adattata solo quando cambia: `EditorViewState` è osservato anche da
     /// finestra e menu.
+    /// Individua… per la foto selezionata non disponibile (#39), se si può avviare ora.
+    private var locateAction: (() -> Void)? {
+        guard let id = model.selectedItemID, model.canLocate(id) else { return nil }
+        return { model.locate(id) }
+    }
+
     private func updateFittedScale(_ scale: Double) {
         guard viewState.fittedViewScale != scale else { return }
         editorSignposter.emitEvent("Scala adattata")
@@ -959,22 +973,32 @@ private struct PrecisionAdjustment: View {
 /// Nel livello contenuto: fondo pieno come l'etichetta "Originale", non vetro (ADR-013).
 struct UnavailableNotice: View {
     let message: String
+    /// Individua… (#39); `nil` se non si può avviare ora (pannello già aperto, export in corso).
+    var locate: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "externaldrive.badge.xmark")
-                .font(.system(size: 30))
-                .accessibilityHidden(true)
-            Text(message)
-                .font(.callout.weight(.medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 10) {
+                Image(systemName: "externaldrive.badge.xmark")
+                    .font(.system(size: 30))
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(.callout.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("unavailable-notice")
+            if let locate {
+                Button("Individua…", action: locate)
+                    .accessibilityIdentifier("locate-original")
+            }
         }
         .foregroundStyle(.white)
+        // Pulsante leggibile sul fondo scuro dell'avviso in entrambi gli aspetti.
+        .environment(\.colorScheme, .dark)
         .padding(.horizontal, 20).padding(.vertical, 16)
         .frame(maxWidth: 360)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("unavailable-notice")
     }
 }
