@@ -270,6 +270,21 @@ final class WelcomeTests: XCTestCase {
         XCTAssertEqual(store.revealed.map(\.lastPathComponent), ["Presente.socialframe"])
     }
 
+    /// Rinomina, Sposta in, Salva con nome: un progetto con un file non ancora nei recenti fa
+    /// rileggere l'elenco; un file già presente (una modifica qualsiasi) no.
+    func testProjectFileChangeRefreshesRecentsOnlyForANewAddress() async throws {
+        let store = FakeRecentStore(["A"])
+        let recents = store.recents()
+        await recents.refresh()?.value
+        store.urls.insert(store.url("Altro"), at: 0)
+        recents.projectFileMayHaveChanged(store.url("A"))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(recents.urls.count, 1, "A known file reads nothing")
+        recents.projectFileMayHaveChanged(store.url("Rinominato"))
+        for _ in 0..<100 where recents.urls.count == 1 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(recents.urls, store.urls)
+    }
+
     /// Una lettura lenta superata da una più recente non sovrascrive l'elenco.
     func testStaleRecentReadsAreDiscarded() async {
         let store = FakeRecentStore(["Lento"])

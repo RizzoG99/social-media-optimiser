@@ -102,6 +102,24 @@ final class RecentProjects: ObservableObject {
         self.openProject = openProject ?? { ProjectOpener.system.openProject($0) }
         self.revealInFinder = revealInFinder ?? { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         self.presentMissing = presentMissing ?? { Self.presentMissingAlert($0, remove: $1) }
+        // Rinomina, Sposta in, Salva con nome: il file del progetto cambia. Se il nuovo indirizzo
+        // non è ancora nell'elenco si rilegge (confronto in memoria: le modifiche non leggono nulla).
+        observer = NotificationCenter.default.addObserver(
+            forName: SocialFrameProject.stateDidChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let url = (note.object as? SocialFrameProject)?.fileURL
+            MainActor.assumeIsolated { self?.projectFileMayHaveChanged(url) }
+        }
+    }
+
+    private var observer: NSObjectProtocol?
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func projectFileMayHaveChanged(_ url: URL?) {
+        guard let url, !urls.contains(where: { Self.same($0, url) }) else { return }
+        scheduleRefresh()
     }
 
     /// Rilegge l'elenco di AppKit e, fuori dal MainActor, date ed esistenza dei file. Restituisce
