@@ -33,7 +33,6 @@
 "Dimensioni non verificate in una fonte ufficiale accessibile." = "Dimensioni non verificate in una fonte ufficiale accessibile.";
 "Elimina timbri (%d)" = "Elimina timbri (%d)";
 "Esporta" = "Esporta";
-"Esporta e apri…" = "Esporta e apri…";
 "Esportato %@ · %@" = "Esportato %@ · %@";
 "Esportazione" = "Esportazione";
 "Esporta…" = "Esporta…";
@@ -85,7 +84,6 @@
 "Ripristina" = "Ripristina";
 "Ripristina l’inquadratura iniziale ed elimina i timbri. Puoi annullare con ⌘Z." = "Ripristina l’inquadratura iniziale ed elimina i timbri. Puoi annullare con ⌘Z.";
 "Ruota 90°" = "Ruota 90°";
-"Scarta modifiche e apri" = "Scarta modifiche e apri";
 "Scegli sorgente o applica timbro" = "Scegli sorgente o applica timbro";
 "Scegli un nome diverso: l’originale deve restare intatto." = "Scegli un nome diverso: l’originale deve restare intatto.";
 "Sezione aurea" = "Sezione aurea";
@@ -149,17 +147,11 @@
 "%d file esistono già nella cartella." = "%d file esistono già nella cartella.";
 "%d file non importati:" = "%d file non importati:";
 "%d foto non esportate:" = "%d foto non esportate:";
-"Aggiungere le foto al set aperto?" = "Aggiungere le foto al set aperto?";
-"Aggiungi al set" = "Aggiungi al set";
-"Alcune foto hanno modifiche non esportate. Il set non viene salvato: uscendo le perderai." = "Alcune foto hanno modifiche non esportate. Il set non viene salvato: uscendo le perderai.";
-"Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia." = "Alcune foto hanno modifiche non esportate. Sostituendo il set perderai le modifiche e la cronologia.";
 "Apri" = "Apri";
 "Apri immagini…" = "Apri immagini…";
-"Esci" = "Esci";
 "Esporta %d foto, ciascuna con il proprio formato social." = "Esporta %d foto, ciascuna con il proprio formato social.";
 "Esporta qui" = "Esporta qui";
 "Esporta tutto…" = "Esporta tutto…";
-"Esportare le modifiche prima di sostituire il set?" = "Esportare le modifiche prima di sostituire il set?";
 "Esportata" = "Esportata";
 "Esportate %d foto su %d in %@" = "Esportate %d foto su %d in %@";
 "Esportazione %d di %d…" = "Esportazione %d di %d…";
@@ -180,15 +172,12 @@
 "Nessuna immagine trovata." = "Nessuna immagine trovata.";
 "Nessuna modifica" = "Nessuna modifica";
 "Pellicola" = "Pellicola";
-"Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.";
 "Rimuovere la foto dal set?" = "Rimuovere la foto dal set?";
 "Rimuovi" = "Rimuovi";
 "Rimuovi dal set" = "Rimuovi dal set";
 "Scegli una o più foto, oppure una cartella." = "Scegli una o più foto, oppure una cartella.";
 "Sostituisci" = "Sostituisci";
-"Sostituisci il set" = "Sostituisci il set";
 "Trascina qui una o più foto oppure aprile dal Mac.\nScegli un formato e trova la tua inquadratura." = "Trascina qui una o più foto oppure aprile dal Mac.\nScegli un formato e trova la tua inquadratura.";
-"Uscire senza esportare?" = "Uscire senza esportare?";
 "Griglia del ritaglio" = "Griglia del ritaglio";
 "Selezione ritaglio" = "Selezione ritaglio";
 "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%." = "Trascina dentro la selezione per spostarla; le frecce la spostano dell’1%.";
@@ -223,7 +212,6 @@
 "Non disponibile: file diverso" = "Non disponibile: file diverso";
 "«%@» espulso: la foto aperta resta modificabile finché non cambi foto." = "«%@» espulso: la foto aperta resta modificabile finché non cambi foto.";
 "%d foto non disponibili saltate." = "%d foto non disponibili saltate.";
-"%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco." = "%d foto modificate non sono disponibili e non si possono esportare finché non reinserisci il disco.";
 
 /* Copia all’import (F-17) */
 "Copia qui" = "Copia qui";
@@ -239,7 +227,6 @@
 "Interrompi copia" = "Interrompi copia";
 "Le foto già copiate entrano nel set; le altre restano sul disco." = "Le foto già copiate entrano nel set; le altre restano sul disco.";
 "Importare le foto dal disco esterno?" = "Importare le foto dal disco esterno?";
-"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove." = "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle alle foto aperte oppure chiudere il set attuale e aprire solo le nuove.";
 "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso." = "Le foto stanno su una scheda o un disco esterno. Copiandole sul Mac puoi continuare a modificarle anche dopo averlo espulso.";
 "Copia le foto sul Mac prima di importarle" = "Copia le foto sul Mac prima di importarle";
 "Dopo sceglierai la cartella. Gli originali restano sul disco." = "Dopo sceglierai la cartella. Gli originali restano sul disco.";
@@ -247,3 +234,23 @@
 "Il progetto è stato creato con una versione più recente di SocialFrame." = "Il progetto è stato creato con una versione più recente di SocialFrame.";
 "Il progetto è danneggiato e non si può aprire." = "Il progetto è danneggiato e non si può aprire.";
 "Formato non più nel catalogo" = "Formato non più nel catalogo";
+
+/* Progetti e finestre (#37, ADR-022) */
+"Nuovo progetto" = "Nuovo progetto";
+"Apri…" = "Apri…";
+"Chiudi" = "Chiudi";
+"Salva…" = "Salva…";
+"Duplica" = "Duplica";
+"Salva con nome…" = "Salva con nome…";
+"Rinomina…" = "Rinomina…";
+"Sposta in…" = "Sposta in…";
+"Ripristina a" = "Ripristina a";
+"Ultimo salvataggio" = "Ultimo salvataggio";
+"Sfoglia tutte le versioni…" = "Sfoglia tutte le versioni…";
+"Aggiungere le foto al progetto?" = "Aggiungere le foto al progetto?";
+"Aggiungi al progetto" = "Aggiungi al progetto";
+"Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto. Questo progetto resta com’è." = "Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto. Questo progetto resta com’è.";
+"Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto." = "Le foto stanno su una scheda o un disco esterno. Puoi aggiungerle a questo progetto oppure aprirle in un nuovo progetto.";
+"Ricerca degli originali…" = "Ricerca degli originali…";
+"«%@» è cambiato dopo l’ultimo salvataggio del progetto." = "«%@» è cambiato dopo l’ultimo salvataggio del progetto.";
+"Scegli un progetto, una o più foto, oppure una cartella." = "Scegli un progetto, una o più foto, oppure una cartella.";
