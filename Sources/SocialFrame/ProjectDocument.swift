@@ -266,13 +266,26 @@ final class ProjectWindowController: NSWindowController {
         window.unbind(.title)
         window.toolbarStyle = .unified
         window.setContentSize(Self.initialSize)
+        // `shouldCascadeWindows` vale solo per le finestre caricate da un nib: qui la cascata si
+        // fa a mano rispetto alla finestra di progetto più avanti. Il ripristino dopo il riavvio
+        // reimposta poi la posizione salvata.
+        Self.place(window, after: NSApp.orderedWindows.first { $0.isVisible && $0.windowController is ProjectWindowController })
         subtitle = ModelSlice(model: model, read: { $0.windowSubtitle })
         super.init(window: window)
-        shouldCascadeWindows = true
         window.subtitle = subtitle.values
         observation = subtitle.$values.dropFirst().sink { [weak window] value in
             if window?.subtitle != value { window?.subtitle = value }
         }
+    }
+
+    /// Nuova finestra a cascata sotto e a destra di `previous`, entro lo schermo; senza finestre
+    /// di progetto al centro.
+    static func place(_ window: NSWindow, after previous: NSWindow?) {
+        guard let previous else { window.center(); return }
+        // La prima chiamata mette l'angolo in alto a sinistra su quello della finestra precedente
+        // e restituisce il punto spostato; la seconda ve la porta.
+        let next = window.cascadeTopLeft(from: NSPoint(x: previous.frame.minX, y: previous.frame.maxY))
+        _ = window.cascadeTopLeft(from: next)
     }
 
     @available(*, unavailable)
