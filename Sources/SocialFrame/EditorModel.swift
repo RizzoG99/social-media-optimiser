@@ -164,7 +164,7 @@ final class EditorModel: ObservableObject {
         restoreGeneration += 1
         isImporting = false; isCopying = false
         isInteracting = false; interactionStart = nil
-        cancelPendingImport(); cancelRemoval(); cancelExportAll()
+        cancelPendingImport(); cancelRemoval(); cancelExportAll(); resetLocate()
         isApplyingState = true
         defer { isApplyingState = false }
         let snapshot = contents.snapshot
@@ -270,6 +270,186 @@ final class EditorModel: ObservableObject {
     /// progetto (decisione del 3 dicembre 2026): la foto resta disponibile.
     func modifiedElsewhereWarning(for item: PhotoItem) -> String? {
         item.modifiedElsewhere ? L10n.format("«%@» è cambiato dopo l’ultimo salvataggio del progetto.", item.url.lastPathComponent) : nil
+    }
+
+    // MARK: - Individua… (#39)
+
+    /// File scelto con Individua… per una foto non disponibile, con identità e segnalibro letti
+    /// fuori dal MainActor; in attesa della risposta a "Usa questo file?" se l'identità è diversa.
+    struct LocatedOriginal: Equatable {
+        let itemID: PhotoItem.ID
+        let url: URL
+        let origin: FileOrigin?
+        let bookmark: Data?
+        fileprivate let context: LocateContext
+    }
+
+    /// Stato della foto all'avvio di Individua…: se cambia mentre pannello, controllo o domanda
+    /// sono aperti (foto rimossa, ritrovata, progetto riaperto) il risultato si scarta.
+    fileprivate struct LocateContext: Equatable {
+        let generation: Int
+        let restoreGeneration: Int
+        let itemID: PhotoItem.ID
+        let url: URL
+        let origin: FileOrigin?
+        let bookmark: Data?
+    }
+
+    /// Scelta del file: `nil` usa il pannello di sistema; i test la sostituiscono. Riceve il
+    /// percorso salvato dell'originale.
+    var locatePicker: ((_ original: URL, _ completion: @escaping (URL?) -> Void) -> Void)?
+    /// Un Individua… alla volta: dal pannello fino alla risposta alla domanda.
+    @Published private(set) var isLocating = false
+    /// Domanda "Usa questo file?". Chiusa senza risposta (Esc): al giro successivo vale Annulla,
+    /// dopo l'eventuale azione del pulsante, che ha già consumato la scelta.
+    @Published var showLocateConfirmation = false {
+        didSet {
+            guard oldValue, !showLocateConfirmation, pendingLocate != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.showLocateConfirmation else { return }
+                    self.cancelLocate()
+                }
+            }
+        }
+    }
+    @Published private(set) var pendingLocate: LocatedOriginal?
+    private var locateGeneration = 0
+
+    /// Individua… si offre per una foto non disponibile, anche non selezionata (pellicola). Non
+    /// dipende da `canEdit`, che è falso proprio per queste foto.
+    func canLocate(_ id: PhotoItem.ID) -> Bool {
+        guard !isLocating, !isExporting, let item = items.first(where: { $0.id == id }) else { return false }
+        return !item.availability.isAvailable
+    }
+
+    var canLocateSelection: Bool { selectedItemID.map(canLocate) ?? false }
+
+    private func locateContext(for id: PhotoItem.ID) -> LocateContext? {
+        guard let item = items.first(where: { $0.id == id }) else { return nil }
+        return LocateContext(generation: locateGeneration, restoreGeneration: restoreGeneration, itemID: id,
+                             url: item.url, origin: item.origin, bookmark: item.bookmark)
+    }
+
+    /// Il risultato vale ancora: stesso Individua…, stessa apertura del progetto, foto ancora nel
+    /// set, non disponibile e con lo stesso riferimento.
+    private func isCurrent(_ context: LocateContext) -> Bool {
+        guard let current = locateContext(for: context.itemID), current == context,
+              let item = items.first(where: { $0.id == context.itemID }) else { return false }
+        return !item.availability.isAvailable
+    }
+
+    /// Individua… (canvas, pellicola, menu Immagine): pannello attaccato alla finestra del
+    /// progetto, controllo d'identità fuori dal MainActor, poi riassegnazione delle modifiche al
+    /// file scelto. Con un'identità diversa chiede prima "Usa questo file?". Annullato, nulla cambia.
+    func locate(_ id: PhotoItem.ID) {
+        guard canLocate(id), let item = items.first(where: { $0.id == id }) else { return }
+        locateGeneration += 1
+        guard let context = locateContext(for: id) else { return }
+        isLocating = true
+        let completion: (URL?) -> Void = { [weak self] url in
+            guard let self else { return }
+            guard let url, self.isCurrent(context) else { self.finishLocate(context); return }
+            self.checkLocated(url, context: context)
+        }
+        if let locatePicker {
+            locatePicker(item.url, completion)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        // Cartella del percorso salvato, senza controllarne l'esistenza sul MainActor: il
+        // pannello ripiega da solo se non c'è.
+        panel.directoryURL = item.url.deletingLastPathComponent()
+        panel.prompt = L10n.text("Scegli")
+        panel.message = L10n.format("Individua l’originale di «%@».", item.url.lastPathComponent)
+        present(panel) { response in completion(response == .OK ? panel.url : nil) }
+    }
+
+    /// Legge identità e segnalibro del file scelto fuori dal MainActor e li confronta con
+    /// l'identità salvata (`OriginalResolver.sameOriginal`, lo stesso confronto della riapertura).
+    private func checkLocated(_ url: URL, context: LocateContext) {
+        let readOrigin = readOrigin
+        let others = items.filter { $0.id != context.itemID }.map(\.url)
+        Task {
+            let (origin, bookmark, duplicate) = await Task.detached(priority: .userInitiated) { () -> (FileOrigin?, Data?, Bool) in
+                let key = ExportPlan.fileKey(url)
+                let duplicate = others.contains { ExportPlan.fileKey($0) == key }
+                return (readOrigin(url), duplicate ? nil : SourceRecord.makeBookmark(for: url), duplicate)
+            }.value
+            guard isCurrent(context) else { finishLocate(context); return }
+            if duplicate {
+                // Un originale appartiene a una sola foto del progetto, come all'import.
+                status = L10n.format("«%@» è già nel progetto.", url.lastPathComponent)
+                finishLocate(context)
+                return
+            }
+            let located = LocatedOriginal(itemID: context.itemID, url: url, origin: origin, bookmark: bookmark, context: context)
+            if OriginalResolver.sameOriginal(origin, saved: context.origin) {
+                applyLocated(located)
+                finishLocate(context)
+                return
+            }
+            pendingLocate = located
+            // La domanda è un foglio della finestra: aperta mentre il pannello si sta ancora
+            // chiudendo, AppKit la scarterebbe (come in ADR-021).
+            for _ in 0..<50 where hostWindow?.attachedSheet != nil {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            guard pendingLocate == located, isCurrent(context) else { return }
+            showLocateConfirmation = true
+        }
+    }
+
+    /// "Usa questo file": riassegna le modifiche al file scelto se nulla è cambiato nel frattempo.
+    func confirmLocate() {
+        showLocateConfirmation = false
+        guard let located = pendingLocate else { return }
+        pendingLocate = nil
+        if isCurrent(located.context) { applyLocated(located) }
+        finishLocate(located.context)
+    }
+
+    /// Annulla (o domanda chiusa): nulla cambia.
+    func cancelLocate() {
+        showLocateConfirmation = false
+        guard let located = pendingLocate else { return }
+        pendingLocate = nil
+        finishLocate(located.context)
+    }
+
+    private func finishLocate(_ context: LocateContext) {
+        if context.generation == locateGeneration { isLocating = false }
+    }
+
+    /// Nuovo riferimento della foto: percorso, identità letta ora e segnalibro nuovo (anche
+    /// `nil`: quello vecchio riporterebbe al file di prima alla riapertura). Si salva nel progetto
+    /// e lo segna come modificato; la foto selezionata si apre.
+    private func applyLocated(_ located: LocatedOriginal) {
+        guard let index = items.firstIndex(where: { $0.id == located.itemID }) else { return }
+        var item = items[index]
+        item.url = located.url
+        item.origin = located.origin
+        item.bookmark = located.bookmark
+        item.availability = .available
+        item.modifiedElsewhere = false
+        items[index] = item
+        persistentStateDidChange()
+        status = L10n.format("Originale individuato: «%@».", located.url.lastPathComponent)
+        guard located.itemID == selectedItemID else { return }
+        sourceURL = located.url
+        if document == nil { load(items[index]) }
+    }
+
+    /// Una riapertura del progetto scarta ogni Individua… in corso.
+    private func resetLocate() {
+        locateGeneration += 1
+        isLocating = false
+        pendingLocate = nil
+        showLocateConfirmation = false
     }
 
     // MARK: - Copia all'import (F-17, ADR-021)

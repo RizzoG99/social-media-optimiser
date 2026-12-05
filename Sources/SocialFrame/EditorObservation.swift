@@ -47,6 +47,9 @@ struct ShellValues: Equatable {
     /// Valutazione della foto attiva per gli interruttori della toolbar (#16).
     var rating: PhotoRating?
     var canRate: Bool
+    /// Domanda "Usa questo file?" di Individua… (#39) e nome del file scelto.
+    var showLocateConfirmation: Bool
+    var locateFileName: String?
 
     @MainActor init(_ model: EditorModel) {
         presetID = model.preset.id
@@ -64,6 +67,8 @@ struct ShellValues: Equatable {
         exportConflictCount = model.pendingExportAll?.conflictCount ?? 0
         rating = model.selectedRating
         canRate = model.canRate
+        showLocateConfirmation = model.showLocateConfirmation
+        locateFileName = model.pendingLocate?.url.lastPathComponent
     }
 
     var editingDisabled: Bool { !hasDocument || isLoading }

@@ -60,6 +60,15 @@ struct OriginalResolver: Sendable {
 
     private enum Verdict { case same, modified, different }
 
+    /// Stesso originale: dimensione e data di modifica uguali a quelle salvate (identità di
+    /// F-16), su qualunque volume. Unico confronto per la ricerca alla riapertura e per
+    /// Individua… (#39): un file che la riapertura accetta non fa mai chiedere "Usa questo file?".
+    /// Senza identità salvata o leggibile non si può dire che il file sia diverso.
+    static func sameOriginal(_ current: FileOrigin?, saved: FileOrigin?) -> Bool {
+        guard let current, let saved else { return true }
+        return current.sameFile(as: saved)
+    }
+
     /// Stesso percorso a meno di collegamenti simbolici (`/var` e `/private/var`).
     private static func samePath(_ a: URL, _ b: URL) -> Bool {
         a.resolvingSymlinksInPath().standardizedFileURL.path == b.resolvingSymlinksInPath().standardizedFileURL.path
@@ -70,8 +79,8 @@ struct OriginalResolver: Sendable {
     /// stesso originale modificato altrove; altrove, o su un altro volume con gli stessi nomi, è
     /// un file diverso (F-16).
     private func verdict(_ current: FileOrigin?, saved: FileOrigin?, byBookmark: Bool) -> Verdict {
-        guard let current, let saved, !current.sameFile(as: saved) else { return .same }
-        guard current.sameVolume(as: saved) else { return .different }
+        if Self.sameOriginal(current, saved: saved) { return .same }
+        guard let current, let saved, current.sameVolume(as: saved) else { return .different }
         if byBookmark || (current.relativePath != nil && current.relativePath == saved.relativePath) { return .modified }
         return .different
     }

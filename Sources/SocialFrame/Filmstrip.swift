@@ -34,6 +34,11 @@ struct FilmstripView: View {
                             Divider()
                             filterPicker
                             Divider()
+                            // Solo per una foto non disponibile (#39); il model ricontrolla.
+                            if !cell.availability.isAvailable {
+                                Button(L10n.text("Individua…")) { model.locate(cell.id) }
+                                    .disabled(strip.values.isExporting)
+                            }
                             Button(L10n.text("Rimuovi dal progetto"), systemImage: "minus.circle", role: .destructive) {
                                 model.requestRemoval(of: cell.id)
                             }
