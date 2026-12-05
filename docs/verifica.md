@@ -1,5 +1,22 @@
 # Verifica della versione 0.1
 
+## Benvenuto e Recenti (#38) — 5 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1.
+
+- `swift test --enable-code-coverage`: **227 test, 0 errori** (197 SocialFrame di cui 1 saltato, la misura su 500 foto; 30 SocialCore). Test del model e di AppKit senza finestre a schermo, non XCUITest. Nuovo `WelcomeTests` (15): decisione dell'avvio (benvenuto senza progetti e una sola volta, nessuna finestra con la preferenza disattivata, clic sul Dock che lo mostra comunque, progetti ridotti nel Dock lasciati al sistema, attesa dei progetti ripristinati, apertura fallita di un progetto ricevuto all'avvio, foto ricevute all'avvio senza benvenuto); comparsa e chiusura con un coordinatore e una finestra iniettati, anche dagli eventi `addDocument`/`removeDocument` di un `ProjectDocumentController` reale; finestra vera non mostrata (senza `.resizable`, non ripristinabile, non un pannello, 760 × 440) che spegne il progetto attivo di `ActiveProject`; righe dei Recenti come funzione pura su file temporanei veri (nome, cartella, data, file mancante, file eliminato dopo una prima lettura), `~` e testo di VoiceOver; Rimuovi dai recenti che conserva l'ordine, progetto mancante con l'avviso e la rimozione solo su scelta, rilettura solo per un file di progetto nuovo (rinomina), lettura lenta superata scartata. `FinderOpenTests` (da 13 a 9) perde i quattro test del "Senza titolo" provvisorio (tre dell'avvio e `testDockReopenWithoutWindowsCreatesAProject`), sostituiti da quelli sopra.
+- `./scripts/build-app.sh` (SDK 27.2 nel binario, minimo 14.0) e `xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Release -derivedDataPath .build/xcode build`: completati; nessun file di risorse nuovo, quindi nessun cambio al progetto Xcode.
+- **App reale** (computer use in background, non XCUITest; macOS 27.2.1 in inglese, aspetto scuro):
+  - Avvio a freddo senza progetti: solo il benvenuto, a dimensione fissa con il solo pulsante di chiusura. Con la preferenza disattivata nessuna finestra; la riapertura dell'app (come il clic sul Dock) mostra il benvenuto.
+  - Foto aperta dal Finder: nuovo progetto e il benvenuto si chiude. Progetto salvato e chiuso: il benvenuto ricompare con la riga nome, `~/Documents`, data. Invio senza un clic iniziale apre la prima voce.
+  - Finestra › Benvenuto in SocialFrame con un progetto aperto: Importa foto… e Ruota 90° spenti; un clic sul progetto li riaccende.
+  - File: un solo Apri recente, con la voce e Cancella menu. Pacchetto rinominato dal Finder con il progetto aperto: benvenuto e Apri recente mostrano il nome nuovo.
+  - Progetto spostato nel Cestino: AppKit lo toglie da `recentDocumentURLs`, quindi la voce sparisce da Recenti e Apri recente invece di mostrare "Non trovato". Aperto dall'elenco non ancora riletto: avviso «Impossibile trovare…» con Rimuovi dai recenti.
+  - Progetto corrotto aperto ad app chiusa: errore di apertura e benvenuto. "Senza titolo" con foto, chiusura annullata: il benvenuto non compare. Uscita con Elimina: l'app termina subito (un eventuale lampo del benvenuto non è osservabile in background).
+- **Non collaudato a schermo:**
+  - Ripristino dopo `kill -9`: il progetto non è tornato né con questa build né con quella di `main` con #39, che apre un "Senza titolo" vuoto. Non è quindi un effetto del benvenuto; da riprovare in #41 su un avvio pulito.
+  - Doppio clic e menu contestuale dei Recenti, trascinamento sul benvenuto, VoiceOver, aspetto chiaro, progetto eliminato del tutto, Salva con nome.
+
 ## Individua… e percorsi degli originali (#39) — 5 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1.

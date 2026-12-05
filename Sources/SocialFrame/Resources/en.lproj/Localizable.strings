@@ -248,6 +248,22 @@
 /* Progetti e finestre (#37, ADR-022) */
 "Nuovo progetto" = "New Project";
 "Apri…" = "Open…";
+/* Benvenuto e Recenti (#38, ADR-022) */
+"Benvenuto in SocialFrame" = "Welcome to SocialFrame";
+"Versione %@" = "Version %@";
+"Trascina qui foto o progetti per aprirli." = "Drag photos or projects here to open them.";
+"Mostra questa finestra all’avvio" = "Show this window when SocialFrame opens";
+"Nessun progetto recente" = "No Recent Projects";
+"Progetti recenti" = "Recent Projects";
+"Mostra nel Finder" = "Show in Finder";
+"Rimuovi dai recenti" = "Remove from Recents";
+"Non trovato" = "Not found";
+"Impossibile trovare «%@»." = "Can’t find “%@”.";
+"Il progetto è stato spostato, rinominato o eliminato. Puoi toglierlo dai recenti." = "The project was moved, renamed, or deleted. You can remove it from the recent projects.";
+"Apri recente" = "Open Recent";
+"Cancella menu" = "Clear Menu";
+"Importa foto…" = "Import Photos…";
+/* Fine benvenuto e Recenti (#38) */
 "Chiudi" = "Close";
 "Salva…" = "Save…";
 "Duplica" = "Duplicate";

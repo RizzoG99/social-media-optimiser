@@ -3,7 +3,7 @@ import Combine
 
 /// Progetto della finestra principale, letto dai comandi della barra dei menu (#37, ADR-022).
 /// Con più progetti aperti i menu agiscono solo su questo. Quando davanti c'è una finestra che non
-/// è un progetto (Impostazioni, in futuro il benvenuto) non c'è progetto attivo e i comandi di
+/// è un progetto (Impostazioni, il benvenuto di #38) non c'è progetto attivo e i comandi di
 /// progetto sono disattivati (decisione dell'utente, opzione A di #42).
 ///
 /// I comandi SwiftUI non vedono le modifiche di oggetti annidati: `ActiveProject` ripubblica
