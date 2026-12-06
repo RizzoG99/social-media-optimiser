@@ -406,6 +406,92 @@ final class ProjectDocumentTests: XCTestCase {
         XCTAssertFalse(document.isDocumentEdited, "Foto, foto attiva e impostazioni come nel file")
     }
 
+    /// Collaudo di #41: foto aperte da una cartella raggiunta tramite un collegamento simbolico
+    /// (come `/tmp` → `/private/tmp`), primo salvataggio con nome di un "Senza titolo", Ruota e
+    /// Annulla. Poi un originale rinominato e uno spostato, la riapertura: la ricerca li ritrova
+    /// dal segnalibro e aggiorna da sola percorso e identità, che non sono una modifica. Prima
+    /// della correzione quel riferimento aggiornato lasciava "Modificato" dopo ogni Annulla.
+    func testUndoAfterFirstSaveOfAnUntitledProjectAndAfterReopeningThroughASymlink() async throws {
+        let real = folder.appendingPathComponent("Reale", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        let link = folder.appendingPathComponent("Collegamento", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let photos = try ["uno.png", "due.png", "tre.png"].map { name -> URL in
+            let url = try sample(name)
+            try FileManager.default.moveItem(at: url, to: real.appendingPathComponent(name))
+            return link.appendingPathComponent(name)
+        }
+
+        let document = SocialFrameProject(model: EditorModel())
+        documents.append(document)
+        let model = document.model
+        model.open(photos)
+        try await settled(model)
+        model.rotate()
+        model.select(model.items[1].id)
+        try await settled(model)
+        model.setRating(.liked)
+        model.select(model.items[2].id)
+        try await settled(model)
+        XCTAssertTrue(document.isDocumentEdited)
+
+        let url = projectURL("Collaudo")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let named = await save(document, to: url, .saveAsOperation)
+        XCTAssertNil(named)
+        XCTAssertEqual(document.fileURL, url)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Primo salvataggio con nome di un Senza titolo")
+
+        // Originali rinominato e spostato dopo il salvataggio (passi di T-55 del collaudo).
+        let elsewhere = folder.appendingPathComponent("Altrove", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: real.appendingPathComponent("due.png"),
+                                         to: real.appendingPathComponent("due-rinominata.png"))
+        try FileManager.default.moveItem(at: real.appendingPathComponent("tre.png"),
+                                         to: elsewhere.appendingPathComponent("tre.png"))
+        document.close()
+
+        let reopened = try reopen(url)
+        let again = reopened.model
+        try await settled(again)
+        try await waitUntil {
+            again.items.allSatisfy(\.availability.isAvailable)
+                && again.items.map(\.url.lastPathComponent).contains("due-rinominata.png")
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotEqual(again.items.map(\.url), photos, "Ritrovati dal segnalibro con un percorso nuovo")
+        XCTAssertFalse(reopened.isDocumentEdited, "Il riferimento aggiornato non è una modifica")
+        again.rotate()
+        XCTAssertTrue(reopened.isDocumentEdited)
+        again.undo()
+        XCTAssertFalse(reopened.isDocumentEdited, "Dopo la riapertura e la ricerca degli originali")
+    }
+
+    /// Un volume rinominato aggiorna da solo percorso e identità delle sue foto: non è una
+    /// modifica, e Annulla fino allo stato salvato toglie ancora "Modificato".
+    func testVolumeRenameIsNotAChangeAndUndoStillReturnsToTheFile() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let saved = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(saved)
+        let volume = try XCTUnwrap(model.items.first?.origin?.volumeURL)
+
+        model.volumeDidRename(from: volume, to: URL(fileURLWithPath: "/Volumes/Rinominato", isDirectory: true))
+        XCTAssertEqual(model.items.first?.origin?.volumeName, "Rinominato")
+        XCTAssertFalse(document.isDocumentEdited, "Il nuovo nome del volume si scrive con il prossimo salvataggio")
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Tornato al file, a parte il riferimento aggiornato dall'app")
+    }
+
     /// Annullare mentre il salvataggio automatico scrive lo stato modificato: alla fine della
     /// scrittura il file contiene la rotazione, il model no, quindi il progetto resta da salvare.
     func testUndoDuringAWriteOfTheEditedStateStaysUnsaved() async throws {
