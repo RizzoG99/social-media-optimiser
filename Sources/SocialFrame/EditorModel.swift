@@ -113,6 +113,12 @@ final class EditorModel: ObservableObject {
     /// filtro, stato di vista, disponibilità (F-16) o miniature. Il documento vi chiama
     /// `updateChangeCount`; il model non conosce `NSDocument`.
     var onPersistentChange: (@MainActor () -> Void)?
+    /// Riferimenti agli originali aggiornati dall'app senza una modifica dell'utente (#41): ricerca
+    /// alla riapertura, volume rimontato o rinominato (`includesURL` vero), identità riletta
+    /// aprendo la foto (solo `origin`). Il documento ne tiene conto nel confronto con il file, così
+    /// Annulla fino allo stato salvato toglie ancora "Modificato". Mai per Individua…, che è una
+    /// modifica e chiama `onPersistentChange`.
+    var onReferencesRefreshed: (@MainActor (_ ids: [PhotoItem.ID], _ includesURL: Bool) -> Void)?
     /// Vero mentre l'editor carica uno stato che non è una modifica: cambio foto, editor vuoto,
     /// `restore(from:)`. Non pubblicato.
     private var isApplyingState = false
@@ -259,6 +265,7 @@ final class EditorModel: ObservableObject {
         }
         // Una sola assegnazione: `items` si pubblica una volta (ADR-016).
         items = updated
+        onReferencesRefreshed?(results.map(\.0), true)
         // La foto attiva aperta prima della ricerca (scelta nella pellicola) e trovata altrove.
         if document == nil, !isLoading, let index = selectedIndex, items[index].availability.isAvailable,
            results.contains(where: { $0.0 == items[index].id }) {
@@ -988,7 +995,10 @@ final class EditorModel: ObservableObject {
                 switch outcome {
                 case .loaded(let document, let current):
                     items[index].availability = .available
-                    if let current { items[index].origin = current }
+                    if let current, items[index].origin != current {
+                        items[index].origin = current
+                        onReferencesRefreshed?([id], false)
+                    }
                     activate(items[index], document: document)
                 case .unavailable(let reason):
                     items[index].availability = reason
@@ -1129,6 +1139,8 @@ final class EditorModel: ObservableObject {
             }.value
             guard volumeEvents[key] == event else { return }
             var reopen = false
+            var refreshed: [PhotoItem.ID] = []
+            defer { if !refreshed.isEmpty { onReferencesRefreshed?(refreshed, true) } }
             for (id, expected, availability, url, current) in results {
                 guard let index = items.firstIndex(where: { $0.id == id }), items[index].origin == expected,
                       !items[index].availability.isAvailable else { continue }
@@ -1136,6 +1148,7 @@ final class EditorModel: ObservableObject {
                 if let url, let current {
                     items[index].url = url
                     items[index].origin = current
+                    refreshed.append(id)
                     if id == selectedItemID {
                         sourceURL = url
                         if document == nil && !isLoading { reopen = true }
@@ -1150,7 +1163,10 @@ final class EditorModel: ObservableObject {
     func volumeDidRename(from old: URL, to new: URL) {
         let key = VolumeKey(old)
         bumpVolume(key); bumpVolume(VolumeKey(new))
+        var refreshed: [PhotoItem.ID] = []
+        defer { if !refreshed.isEmpty { onReferencesRefreshed?(refreshed, true) } }
         for index in items.indices where item(items[index], isOn: key) {
+            refreshed.append(items[index].id)
             if var origin = items[index].origin {
                 let moved = origin.fileURL(onVolume: new)
                 origin.volumeURL = new

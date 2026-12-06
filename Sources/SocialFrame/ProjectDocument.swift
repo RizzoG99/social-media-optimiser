@@ -93,6 +93,9 @@ public final class SocialFrameProject: NSDocument {
 
     private func connect(_ model: EditorModel) {
         model.onPersistentChange = { [weak self] in self?.persistentChange() }
+        model.onReferencesRefreshed = { [weak self] ids, includesURL in
+            self?.referencesRefreshed(ids, includesURL: includesURL)
+        }
         model.routeOpenedURLs = { [weak model] urls in ProjectOpener.system.open(urls, photosInto: model) }
         model.onNewProject = { urls, copy in ProjectOpener.system.newProject(with: urls, copy: copy) }
         model.otherProjectOriginals = { [weak self] in
@@ -132,6 +135,25 @@ public final class SocialFrameProject: NSDocument {
         return storedModel.projectSnapshot().savedContent == savedContent
     }
 
+    /// L'app ha aggiornato da sola il riferimento ad alcuni originali (ricerca alla riapertura,
+    /// volume rimontato o rinominato, identità riletta): il riferimento salvato di quelle foto
+    /// segue, perché non è una modifica dell'utente e si scrive con il salvataggio successivo.
+    /// Senza, un originale spostato o rinominato e ritrovato dal segnalibro lasciava "Modificato"
+    /// dopo ogni Annulla (collaudo di #41).
+    private func referencesRefreshed(_ ids: [PhotoItem.ID], includesURL: Bool) {
+        guard var content = savedContent, let storedModel else { return }
+        let wanted = Set(ids)
+        let current = Dictionary(storedModel.items.filter { wanted.contains($0.id) }.map { ($0.id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        for index in content.photos.indices {
+            guard let item = current[content.photos[index].id] else { continue }
+            content.photos[index].origin = item.origin
+            if includesURL { content.photos[index].url = item.url }
+        }
+        savedContent = content
+        if isDocumentEdited, matchesSavedContent() { updateChangeCount(.changeCleared) }
+    }
+
     /// Dopo una lettura o un salvataggio nel file del progetto lo stato modificato segue il
     /// confronto: una modifica arrivata durante la scrittura, o annullata mentre si scriveva lo
     /// stato precedente, resta da salvare.
@@ -168,9 +190,14 @@ public final class SocialFrameProject: NSDocument {
         // Solo le scritture nel file del progetto spostano il riferimento; Duplica e il
         // salvataggio automatico di un "Senza titolo" scrivono altrove.
         let written = writeState.withLock { state in defer { state.written = nil }; return state.written }
-        if let written, written.operation == saveOperation,
-           [.saveOperation, .saveAsOperation, .autosaveInPlaceOperation].contains(saveOperation) {
-            savedContent = written.content
+        if [.saveOperation, .saveAsOperation, .autosaveInPlaceOperation].contains(saveOperation) {
+            if let written, written.operation == saveOperation {
+                savedContent = written.content
+            } else if !isDocumentEdited, let storedModel {
+                // Salvataggio concluso senza una scrittura registrata (per esempio un pacchetto
+                // salvato altrove e spostato da AppKit): nulla da salvare, quindi il file è il model.
+                savedContent = storedModel.projectSnapshot().savedContent
+            }
             reconcileWithSavedContent()
         }
         postStateChange()
