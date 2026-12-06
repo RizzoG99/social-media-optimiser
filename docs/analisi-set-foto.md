@@ -61,7 +61,7 @@ Creator o operatore apre più foto (selezione multipla, cartella o trascinamento
 | Modifiche al cambio foto | Conservate per foto, con cronologia |
 | Preset | Per foto |
 | Export | Singolo + Esporta tutto in cartella |
-| Persistenza | Solo memoria, avviso in uscita |
+| Persistenza | Solo memoria, avviso in uscita (superato da ADR-022, 6 dicembre 2026: il set è il contenuto di un progetto `.socialframe` salvato automaticamente, senza avviso di uscita; Sostituisci diventa Nuovo progetto) |
 | Import | Multiselezione, cartella, drag & drop, scelta Aggiungi/Sostituisci |
 | Pellicola | Badge, Rimuovi, ⌘←/⌘→, Mostra/Nascondi |
 | Miniature | Risultato modificato |
@@ -71,7 +71,7 @@ Creator o operatore apre più foto (selezione multipla, cartella o trascinamento
 | Lingua della documentazione | Italiano |
 
 ## Fuori perimetro
-- Persistenza del set tra avvii.
+- Persistenza del set tra avvii. (Entrata nel perimetro con i progetti: F-18, ADR-022.)
 - Copia/incolla o sincronizzazione delle impostazioni tra foto.
 - Multiselezione nella pellicola, riordino, etichette colorate e stelle. La valutazione Mi piace / Non mi piace è stata aggiunta poi con #16 (F-15, ADR-018).
 - Sottocartelle nell'import di cartelle.
