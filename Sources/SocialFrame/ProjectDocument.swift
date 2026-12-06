@@ -3,12 +3,13 @@ import SwiftUI
 import Combine
 import os
 
-// Documento del progetto `.socialframe` (ADR-022 in proposta): lettura e scrittura (#43), una
-// finestra per progetto con la `EditorView` ospitata e i servizi del model (#37).
+// Documento del progetto `.socialframe` (ADR-022): lettura e scrittura (#43), una finestra per
+// progetto con la `EditorView` ospitata e i servizi del model (#37).
 //
 // Regole che il resto del documento deve rispettare:
 // - nessun `UndoManager`: la cronologia resta quella del model (ADR-014) e lo stato modificato
-//   arriva da `EditorModel.onPersistentChange` → `updateChangeCount(.changeDone)`;
+//   arriva da `EditorModel.onPersistentChange` → `updateChangeCount`: `.changeDone`, oppure
+//   `.changeCleared` se il model coincide di nuovo con il file (`savedContent`, #41);
 // - una sola fonte per ciò che si scrive: `takeWriteSnapshot()`, sul MainActor, presa in ogni
 //   percorso di scrittura (salvataggio, salvataggio automatico, Salva con nome, Duplica, versioni).
 //   Mai una fotografia di un salvataggio precedente;
@@ -39,6 +40,8 @@ public final class SocialFrameProject: NSDocument {
         /// Fotografia presa sul MainActor per la scrittura asincrona che sta per partire.
         var pending: ProjectWrite?
         var writer: PackageWriter = SocialFrameProject.systemWriter
+        /// Contenuto dell'ultima scrittura riuscita, consumato alla fine del salvataggio.
+        var written: (operation: NSDocument.SaveOperationType, content: ProjectSnapshot)?
     }
 
     private let writeState = OSAllocatedUnfairLock(initialState: WriteState())
@@ -64,6 +67,7 @@ public final class SocialFrameProject: NSDocument {
         connect(model)
         if let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) {
             model.restore(from: contents)
+            savedContent = model.projectSnapshot().savedContent
         }
         return model
     }
@@ -103,11 +107,39 @@ public final class SocialFrameProject: NSDocument {
     }
 
     /// Un progetto "Senza titolo" senza foto non è mai modificato (ADR-022): si chiude senza
-    /// domande e non lascia file. Ogni altra modifica persistente segna il documento.
+    /// domande e non lascia file. Un progetto con file tornato esattamente al contenuto salvato
+    /// (Annulla o Ripristina fino a quello stato, #41) non è modificato. Ogni altra modifica
+    /// persistente segna il documento.
     private func persistentChange() {
         if fileURL == nil, model.items.isEmpty {
             if isDocumentEdited { updateChangeCount(.changeCleared) }
+        } else if matchesSavedContent() {
+            if isDocumentEdited { updateChangeCount(.changeCleared) }
         } else {
+            updateChangeCount(.changeDone)
+        }
+    }
+
+    /// Contenuto dell'ultimo pacchetto letto o scritto in `fileURL`, senza miniature né
+    /// segnalibri (`ProjectSnapshot.savedContent`). `nil` finché il progetto non ha un file: un
+    /// "Senza titolo" salvato solo in automatico altrove resta modificato, come vuole `NSDocument`.
+    private var savedContent: ProjectSnapshot?
+
+    /// Il model descrive esattamente ciò che sta nel file del progetto. Sul MainActor, solo copie
+    /// e un confronto di valori (circa mezzo millisecondo con 500 foto, `docs/verifica.md`).
+    private func matchesSavedContent() -> Bool {
+        guard fileURL != nil, let savedContent, let storedModel else { return false }
+        return storedModel.projectSnapshot().savedContent == savedContent
+    }
+
+    /// Dopo una lettura o un salvataggio nel file del progetto lo stato modificato segue il
+    /// confronto: una modifica arrivata durante la scrittura, o annullata mentre si scriveva lo
+    /// stato precedente, resta da salvare.
+    private func reconcileWithSavedContent() {
+        guard fileURL != nil, savedContent != nil, storedModel != nil else { return }
+        if matchesSavedContent() {
+            if isDocumentEdited { updateChangeCount(.changeCleared) }
+        } else if !isDocumentEdited {
             updateChangeCount(.changeDone)
         }
     }
@@ -133,6 +165,14 @@ public final class SocialFrameProject: NSDocument {
     /// Percorso della fine di un salvataggio: segna salvate le modifiche contate all'inizio.
     public override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
         super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
+        // Solo le scritture nel file del progetto spostano il riferimento; Duplica e il
+        // salvataggio automatico di un "Senza titolo" scrivono altrove.
+        let written = writeState.withLock { state in defer { state.written = nil }; return state.written }
+        if let written, written.operation == saveOperation,
+           [.saveOperation, .saveAsOperation, .autosaveInPlaceOperation].contains(saveOperation) {
+            savedContent = written.content
+            reconcileWithSavedContent()
+        }
         postStateChange()
     }
 
@@ -183,6 +223,7 @@ public final class SocialFrameProject: NSDocument {
     private func deliverPendingRead() {
         guard let storedModel, let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) else { return }
         storedModel.restore(from: contents)
+        savedContent = storedModel.projectSnapshot().savedContent
     }
 
     // MARK: - Scrittura
@@ -230,6 +271,8 @@ public final class SocialFrameProject: NSDocument {
         unblockUserInteraction()
         let package = try ProjectPackage.fileWrapper(for: write.snapshot, projectURL: write.destination)
         try writer(package, url, absoluteOriginalContentsURL)
+        let content = write.snapshot.savedContent
+        writeState.withLock { $0.written = (saveOperation, content) }
     }
 }
 

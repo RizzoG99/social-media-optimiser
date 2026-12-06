@@ -106,11 +106,11 @@ final class EditorModel: ObservableObject {
         self.onPersistentChange = onPersistentChange
     }
 
-    // MARK: - Progetto (#36, ADR-022 in proposta)
+    // MARK: - Progetto (#36, ADR-022)
 
     /// Chiamata a ogni cambiamento di ciò che il progetto salva: foto, ordine, modifiche, preset,
     /// valutazioni, stato esportato, foto attiva, impostazioni del lavoro. Mai per pan in corso,
-    /// filtro, stato di vista, disponibilità (F-16) o miniature. Il documento (passo 2) vi chiamerà
+    /// filtro, stato di vista, disponibilità (F-16) o miniature. Il documento vi chiama
     /// `updateChangeCount`; il model non conosce `NSDocument`.
     var onPersistentChange: (@MainActor () -> Void)?
     /// Vero mentre l'editor carica uno stato che non è una modifica: cambio foto, editor vuoto,
