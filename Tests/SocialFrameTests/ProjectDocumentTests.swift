@@ -324,4 +324,121 @@ final class ProjectDocumentTests: XCTestCase {
         model.endInteraction()
         XCTAssertTrue(document.isDocumentEdited, "Fine del gesto con un risultato diverso")
     }
+
+    // MARK: - Annulla fino allo stato salvato (#41)
+
+    /// Collaudo di #38: Ruota 90° e Annulla su un progetto appena salvato lasciavano "Modificato".
+    /// Annullare o ripristinare fino al contenuto del file toglie lo stato modificato; salvare
+    /// sposta il riferimento.
+    func testUndoAndRedoToTheSavedStateFollowTheFile() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        let first = await save(document, to: url, .saveOperation)
+        XCTAssertNil(first)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Tornato al contenuto del file")
+        model.redo()
+        XCTAssertTrue(document.isDocumentEdited)
+
+        // Salvare con la rotazione sposta il riferimento: ora è Annulla a creare una differenza.
+        let second = await save(document, to: url, .saveOperation)
+        XCTAssertNil(second)
+        XCTAssertFalse(document.isDocumentEdited)
+        model.undo()
+        XCTAssertTrue(document.isDocumentEdited, "Diverso dal file appena salvato")
+        model.redo()
+        XCTAssertFalse(document.isDocumentEdited, "Ripristina fino al contenuto salvato")
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 1)
+
+        // Ciò che non va nel progetto non cambia nulla, neanche dopo un ritorno allo stato salvato.
+        model.filmstripFilter = .liked
+        model.filmstripFilter = .all
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// Lo stesso dopo la riapertura: il riferimento è il pacchetto letto.
+    func testUndoAfterReopeningReturnsToTheFile() async throws {
+        let document = try await editedDocument()
+        let url = try XCTUnwrap(document.fileURL)
+        let saved = await save(document, to: url, .saveOperation)
+        XCTAssertNil(saved)
+
+        let reopened = try reopen(url)
+        let model = reopened.model
+        try await settled(model)
+        XCTAssertFalse(reopened.isDocumentEdited)
+        model.setZoom(1.5)
+        XCTAssertTrue(reopened.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(reopened.isDocumentEdited)
+    }
+
+    /// Con più foto la cronologia è per foto (ADR-014): il progetto torna non modificato solo
+    /// quando tutte le foto, la foto attiva e le impostazioni coincidono con il file.
+    func testUndoWithSeveralPhotosClearsOnlyWhenEverythingMatches() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open(try ["a.png", "b.png"].map { try sample($0) })
+        try await settled(model)
+        model.select(model.items[0].id)
+        try await settled(model)
+        let first = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(first)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        model.select(model.items[1].id)
+        try await settled(model)
+        model.setStraighten(4)
+        model.undo()
+        XCTAssertTrue(document.isDocumentEdited, "La prima foto è ancora ruotata e la foto attiva è un'altra")
+        model.select(model.items[0].id)
+        try await settled(model)
+        XCTAssertTrue(document.isDocumentEdited, "Rotazione ancora presente")
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Foto, foto attiva e impostazioni come nel file")
+    }
+
+    /// Annullare mentre il salvataggio automatico scrive lo stato modificato: alla fine della
+    /// scrittura il file contiene la rotazione, il model no, quindi il progetto resta da salvare.
+    func testUndoDuringAWriteOfTheEditedStateStaysUnsaved() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        let first = await save(document, to: url, .saveOperation)
+        XCTAssertNil(first)
+
+        model.rotate()
+        let release = DispatchSemaphore(value: 0)
+        let started = OSAllocatedUnfairLock(initialState: false)
+        document.packageWriter = { package, target, original in
+            started.withLock { $0 = true }
+            release.wait()
+            try SocialFrameProject.systemWriter(package, target, original)
+        }
+        let saving = Task { await save(document, to: url, .autosaveInPlaceOperation) }
+        try await waitUntil { started.withLock { $0 } }
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Uguale al file, finché la scrittura non finisce")
+        release.signal()
+        let error = await saving.value
+        XCTAssertNil(error)
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 1, "Scritta la rotazione")
+        XCTAssertTrue(document.isDocumentEdited, "Il model senza rotazione resta da salvare")
+
+        document.packageWriter = SocialFrameProject.systemWriter
+        let second = await save(document, to: url, .saveOperation)
+        XCTAssertNil(second)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 0)
+    }
 }
