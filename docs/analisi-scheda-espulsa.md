@@ -53,7 +53,7 @@ Il fotografo importa da una scheda, modifica alcune foto, espelle la scheda o la
 - **Esporta tutto.** Salta le foto non disponibili, tranne la foto attiva con documento in memoria. Il pannello e il riepilogo le elencano a parte rispetto agli errori ("2 foto non disponibili saltate: reinserisci la scheda «NOME»."). I loro nomi non contano come conflitti, come per le rifiutate. Il comando è disabilitato se nessuna foto è esportabile (tutte rifiutate o non disponibili). Le foto esportate passano a "esportata" come oggi.
 - **Protezione delle modifiche.** Una foto non disponibile con modifiche non esportate **resta protetta** (diversamente da "Non mi piace", ADR-018): reinserendo la scheda si può ancora esportarla. Sostituisci il set, Rimuovi dal set e l'uscita chiedono conferma come oggi; il testo della conferma indica quante foto protette non sono disponibili.
 - **Rimuovi dal set** funziona anche su una foto non disponibile; il file non si tocca.
-- **Gli originali non si toccano.** Nessun segnalibro persistente, nessun attributo esteso, nessuna copia automatica della scheda in una cartella dell'app (fuori perimetro, vedi sotto).
+- **Gli originali non si toccano.** Nessun segnalibro persistente (con i progetti di ADR-022 il segnalibro si salva nel progetto, mai sull'originale), nessun attributo esteso, nessuna copia automatica della scheda in una cartella dell'app (fuori perimetro, vedi sotto).
 
 ### Lettura degli originali
 
@@ -145,7 +145,7 @@ Il fotografo importa da una scheda, modifica alcune foto, espelle la scheda o la
 | Ripristino al solo stesso percorso, senza identità | Con schede della stessa fotocamera carica una foto diversa sotto le modifiche di un'altra. |
 | Tenere in memoria il documento di ogni foto su volume rimovibile | Contrario ad ADR-014 (solo la foto attiva decodificata); memoria lineare nel numero di foto e nella loro dimensione. |
 | Copiare automaticamente la scheda sul Mac all'import | Cambia F-08 (le foto restano dove le ha scelte l'utente) e occupa disco. La copia **facoltativa** è trattata a parte in [#32](https://github.com/RizzoG99/social-media-optimiser/issues/32) (`docs/analisi-copia-import.md`, F-17, ADR-021): le foto copiate non dipendono dalla scheda, F-16 resta necessario per quelle lette in posizione. |
-| Segnalibri persistenti (`bookmarkData`) | Servono a ritrovare file tra avvii o in sandbox; il set non sopravvive al riavvio e l'app non è in sandbox. UUID e percorso relativo bastano. |
+| Segnalibri persistenti (`bookmarkData`) | Servono a ritrovare file tra avvii o in sandbox; il set non sopravvive al riavvio e l'app non è in sandbox. UUID e percorso relativo bastano. (Superato con i progetti, ADR-022: il set ora sopravvive al riavvio e ogni foto salva un segnalibro normale, non security-scoped, oltre ai percorsi e all'identità di F-16.) |
 | Lettura sempre senza mappatura | Più semplice e copre anche troncamenti su volumi interni, ma aumenta la memoria residente della foto attiva anche dove la mappatura è sicura. **Da confermare con l'utente** se preferisce la semplicità. |
 | Affidarsi a `.mappedIfSafe` | Nessun crash nelle prove, ma la regola non è documentata; il comportamento potrebbe cambiare. |
 | Polling o FSEvents sui file del set | Lavoro continuo in background per un caso raro; le notifiche di volume e la lettura fallita bastano. |

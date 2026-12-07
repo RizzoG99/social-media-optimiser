@@ -106,6 +106,31 @@ final class ProjectDocumentTests: XCTestCase {
         try ProjectFile.decode(Data(contentsOf: url.appendingPathComponent(ProjectFile.descriptionName)))
     }
 
+    /// Modifiche dall'ultima apertura o dall'ultimo Salva secondo AppKit: da questo conteggio
+    /// dipende "— Modificato" nel titolo di un documento con salvataggio automatico sul posto.
+    /// Non c'è un'API pubblica: si legge la variabile privata `_differenceDueToExplicitChanges`
+    /// (macOS 27.2, una struttura di due interi a 64 bit, il conteggio nel secondo). Solo nei
+    /// test; se AppKit la cambia il test si salta e il controllo torna a schermo (T-65).
+    private func titleChanges(_ document: NSDocument) throws -> Int {
+        guard let value = document.value(forKey: "_differenceDueToExplicitChanges") as? NSValue else {
+            throw XCTSkip("Conteggio di AppKit per il titolo non leggibile su questo sistema")
+        }
+        var size = 0
+        NSGetSizeAndAlignment(value.objCType, &size, nil)
+        guard size == 16 else { throw XCTSkip("Conteggio di AppKit per il titolo con una forma diversa (\(size) byte)") }
+        var pair: (Int64, Int64) = (0, 0)
+        withUnsafeMutableBytes(of: &pair) { value.getValue($0.baseAddress!, size: 16) }
+        return Int(pair.1)
+    }
+
+    /// Il titolo è pulito e la copia del documento coincide con il conteggio di AppKit.
+    private func assertTitle(_ document: SocialFrameProject, edited: Bool, _ message: String,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+        let changes = try titleChanges(document)
+        XCTAssertEqual(changes != 0, edited, "Titolo: " + message, file: file, line: line)
+        XCTAssertEqual(document.explicitChanges, changes, "Copia del conteggio: " + message, file: file, line: line)
+    }
+
     // MARK: - Andata e ritorno
 
     func testSaveAndReopenRestoreTheProject() async throws {
@@ -323,5 +348,291 @@ final class ProjectDocumentTests: XCTestCase {
         XCTAssertFalse(document.isDocumentEdited, "Pan in corso")
         model.endInteraction()
         XCTAssertTrue(document.isDocumentEdited, "Fine del gesto con un risultato diverso")
+    }
+
+    // MARK: - Annulla fino allo stato salvato (#41)
+
+    /// Collaudo di #38: Ruota 90° e Annulla su un progetto appena salvato lasciavano "Modificato".
+    /// Annullare o ripristinare fino al contenuto del file toglie lo stato modificato; salvare
+    /// sposta il riferimento.
+    func testUndoAndRedoToTheSavedStateFollowTheFile() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        let first = await save(document, to: url, .saveOperation)
+        XCTAssertNil(first)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Tornato al contenuto del file")
+        model.redo()
+        XCTAssertTrue(document.isDocumentEdited)
+
+        // Salvare con la rotazione sposta il riferimento: ora è Annulla a creare una differenza.
+        let second = await save(document, to: url, .saveOperation)
+        XCTAssertNil(second)
+        XCTAssertFalse(document.isDocumentEdited)
+        model.undo()
+        XCTAssertTrue(document.isDocumentEdited, "Diverso dal file appena salvato")
+        model.redo()
+        XCTAssertFalse(document.isDocumentEdited, "Ripristina fino al contenuto salvato")
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 1)
+
+        // Ciò che non va nel progetto non cambia nulla, neanche dopo un ritorno allo stato salvato.
+        model.filmstripFilter = .liked
+        model.filmstripFilter = .all
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// Lo stesso dopo la riapertura: il riferimento è il pacchetto letto.
+    func testUndoAfterReopeningReturnsToTheFile() async throws {
+        let document = try await editedDocument()
+        let url = try XCTUnwrap(document.fileURL)
+        let saved = await save(document, to: url, .saveOperation)
+        XCTAssertNil(saved)
+
+        let reopened = try reopen(url)
+        let model = reopened.model
+        try await settled(model)
+        XCTAssertFalse(reopened.isDocumentEdited)
+        model.setZoom(1.5)
+        XCTAssertTrue(reopened.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(reopened.isDocumentEdited)
+    }
+
+    /// Con più foto la cronologia è per foto (ADR-014): il progetto torna non modificato solo
+    /// quando tutte le foto, la foto attiva e le impostazioni coincidono con il file.
+    func testUndoWithSeveralPhotosClearsOnlyWhenEverythingMatches() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open(try ["a.png", "b.png"].map { try sample($0) })
+        try await settled(model)
+        model.select(model.items[0].id)
+        try await settled(model)
+        let first = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(first)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        model.select(model.items[1].id)
+        try await settled(model)
+        model.setStraighten(4)
+        model.undo()
+        XCTAssertTrue(document.isDocumentEdited, "La prima foto è ancora ruotata e la foto attiva è un'altra")
+        model.select(model.items[0].id)
+        try await settled(model)
+        XCTAssertTrue(document.isDocumentEdited, "Rotazione ancora presente")
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Foto, foto attiva e impostazioni come nel file")
+    }
+
+    /// Collaudo di #41: foto aperte da una cartella raggiunta tramite un collegamento simbolico
+    /// (come `/tmp` → `/private/tmp`), primo salvataggio con nome di un "Senza titolo", Ruota e
+    /// Annulla. Poi un originale rinominato e uno spostato, la riapertura: la ricerca li ritrova
+    /// dal segnalibro e aggiorna da sola percorso e identità, che non sono una modifica. Prima
+    /// della correzione quel riferimento aggiornato lasciava "Modificato" dopo ogni Annulla.
+    func testUndoAfterFirstSaveOfAnUntitledProjectAndAfterReopeningThroughASymlink() async throws {
+        let real = folder.appendingPathComponent("Reale", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        let link = folder.appendingPathComponent("Collegamento", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let photos = try ["uno.png", "due.png", "tre.png"].map { name -> URL in
+            let url = try sample(name)
+            try FileManager.default.moveItem(at: url, to: real.appendingPathComponent(name))
+            return link.appendingPathComponent(name)
+        }
+
+        let document = SocialFrameProject(model: EditorModel())
+        documents.append(document)
+        let model = document.model
+        model.open(photos)
+        try await settled(model)
+        model.rotate()
+        model.select(model.items[1].id)
+        try await settled(model)
+        model.setRating(.liked)
+        model.select(model.items[2].id)
+        try await settled(model)
+        XCTAssertTrue(document.isDocumentEdited)
+
+        let url = projectURL("Collaudo")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let named = await save(document, to: url, .saveAsOperation)
+        XCTAssertNil(named)
+        XCTAssertEqual(document.fileURL, url)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Primo salvataggio con nome di un Senza titolo")
+
+        // Originali rinominato e spostato dopo il salvataggio (passi di T-55 del collaudo).
+        let elsewhere = folder.appendingPathComponent("Altrove", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: real.appendingPathComponent("due.png"),
+                                         to: real.appendingPathComponent("due-rinominata.png"))
+        try FileManager.default.moveItem(at: real.appendingPathComponent("tre.png"),
+                                         to: elsewhere.appendingPathComponent("tre.png"))
+        document.close()
+
+        let reopened = try reopen(url)
+        let again = reopened.model
+        try await settled(again)
+        try await waitUntil {
+            again.items.allSatisfy(\.availability.isAvailable)
+                && again.items.map(\.url.lastPathComponent).contains("due-rinominata.png")
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotEqual(again.items.map(\.url), photos, "Ritrovati dal segnalibro con un percorso nuovo")
+        XCTAssertFalse(reopened.isDocumentEdited, "Il riferimento aggiornato non è una modifica")
+        again.rotate()
+        XCTAssertTrue(reopened.isDocumentEdited)
+        again.undo()
+        XCTAssertFalse(reopened.isDocumentEdited, "Dopo la riapertura e la ricerca degli originali")
+    }
+
+    /// Collaudo a schermo di #41: dal menu il salvataggio automatico sul posto parte circa 100 ms
+    /// dopo Ruota e scrive la rotazione prima di Annulla. Il documento risultava non modificato,
+    /// ma "— Modificato" restava nel titolo, perché Annulla arrivava ad AppKit come una modifica
+    /// nuova. Ora Annulla fino all'ultimo salvataggio pulisce il titolo e lascia da scrivere lo
+    /// stato annullato; il salvataggio automatico successivo lo scrive.
+    func testUndoAfterAnAutosaveOfTheChangeCleansTheTitleAndRewritesTheFile() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        let saved = await save(document, to: url, .saveOperation)
+        XCTAssertNil(saved)
+        try assertTitle(document, edited: false, "appena salvato")
+
+        for round in 1...2 {
+            model.rotate()
+            let autosaved = await save(document, to: url, .autosaveInPlaceOperation)
+            XCTAssertNil(autosaved)
+            XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 1, "Rotazione scritta (\(round))")
+            XCTAssertFalse(document.isDocumentEdited)
+            try assertTitle(document, edited: true, "rotazione scritta in automatico (\(round))")
+
+            model.undo()
+            try assertTitle(document, edited: false, "Annulla fino all'ultimo salvataggio (\(round))")
+            XCTAssertTrue(document.isDocumentEdited, "Il file contiene ancora la rotazione (\(round))")
+            let rewritten = await save(document, to: url, .autosaveInPlaceOperation)
+            XCTAssertNil(rewritten)
+            XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 0, "Stato annullato scritto (\(round))")
+            XCTAssertFalse(document.isDocumentEdited)
+            try assertTitle(document, edited: false, "dopo la riscrittura (\(round))")
+        }
+
+        // Due modifiche scritte in automatico una per una, poi due Annulla.
+        model.rotate()
+        _ = await save(document, to: url, .autosaveInPlaceOperation)
+        model.setStraighten(3)
+        _ = await save(document, to: url, .autosaveInPlaceOperation)
+        model.undo()
+        try assertTitle(document, edited: true, "resta la rotazione")
+        model.undo()
+        try assertTitle(document, edited: false, "tornato all'ultimo salvataggio")
+        XCTAssertTrue(document.isDocumentEdited)
+
+        // Ripristina dopo il salvataggio automatico dello stato annullato rimette "Modificato".
+        _ = await save(document, to: url, .autosaveInPlaceOperation)
+        model.redo()
+        try assertTitle(document, edited: true, "Ripristina")
+    }
+
+    /// Ciò che il salvataggio automatico ha scritto non è l'ultimo salvataggio: tornare al file
+    /// senza tornare all'ultimo Salva lascia "— Modificato", e Ripristina a › Ultimo salvataggio
+    /// resta disponibile.
+    func testReturningToTheAutosavedFileKeepsTheTitleEdited() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open(try ["a.png", "b.png"].map { try sample($0) })
+        try await settled(model)
+        model.select(model.items[0].id)
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        _ = await save(document, to: url, .saveOperation)
+
+        model.rotate()
+        _ = await save(document, to: url, .autosaveInPlaceOperation)
+        model.setRating(.liked)
+        model.setRating(.none)
+        try assertTitle(document, edited: true, "valutazione messa e tolta dopo il salvataggio automatico")
+
+        // Foto attiva cambiata e rimessa, poi Annulla: pulito solo quando tutto coincide.
+        model.select(model.items[1].id)
+        try await settled(model)
+        try assertTitle(document, edited: true, "altra foto attiva e rotazione")
+        model.select(model.items[0].id)
+        try await settled(model)
+        try assertTitle(document, edited: true, "rotazione ancora presente")
+        model.undo()
+        try assertTitle(document, edited: false, "foto, foto attiva e valutazione come all'ultimo salvataggio")
+        _ = await save(document, to: url, .autosaveInPlaceOperation)
+        XCTAssertFalse(document.isDocumentEdited)
+        try assertTitle(document, edited: false, "dopo la riscrittura")
+    }
+
+    /// Un volume rinominato aggiorna da solo percorso e identità delle sue foto: non è una
+    /// modifica, e Annulla fino allo stato salvato toglie ancora "Modificato".
+    func testVolumeRenameIsNotAChangeAndUndoStillReturnsToTheFile() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let saved = await save(document, to: try XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertNil(saved)
+        let volume = try XCTUnwrap(model.items.first?.origin?.volumeURL)
+
+        model.volumeDidRename(from: volume, to: URL(fileURLWithPath: "/Volumes/Rinominato", isDirectory: true))
+        XCTAssertEqual(model.items.first?.origin?.volumeName, "Rinominato")
+        XCTAssertFalse(document.isDocumentEdited, "Il nuovo nome del volume si scrive con il prossimo salvataggio")
+        model.rotate()
+        XCTAssertTrue(document.isDocumentEdited)
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Tornato al file, a parte il riferimento aggiornato dall'app")
+    }
+
+    /// Annullare mentre il salvataggio automatico scrive lo stato modificato: alla fine della
+    /// scrittura il file contiene la rotazione, il model no, quindi il progetto resta da salvare.
+    func testUndoDuringAWriteOfTheEditedStateStaysUnsaved() async throws {
+        let document = try await makeDocument()
+        let model = document.model
+        model.open([try sample("a.png")])
+        try await settled(model)
+        let url = try XCTUnwrap(document.fileURL)
+        let first = await save(document, to: url, .saveOperation)
+        XCTAssertNil(first)
+
+        model.rotate()
+        let release = DispatchSemaphore(value: 0)
+        let started = OSAllocatedUnfairLock(initialState: false)
+        document.packageWriter = { package, target, original in
+            started.withLock { $0 = true }
+            release.wait()
+            try SocialFrameProject.systemWriter(package, target, original)
+        }
+        let saving = Task { await save(document, to: url, .autosaveInPlaceOperation) }
+        try await waitUntil { started.withLock { $0 } }
+        model.undo()
+        XCTAssertFalse(document.isDocumentEdited, "Uguale al file, finché la scrittura non finisce")
+        release.signal()
+        let error = await saving.value
+        XCTAssertNil(error)
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 1, "Scritta la rotazione")
+        XCTAssertTrue(document.isDocumentEdited, "Il model senza rotazione resta da salvare")
+
+        document.packageWriter = SocialFrameProject.systemWriter
+        let second = await save(document, to: url, .saveOperation)
+        XCTAssertNil(second)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(try description(at: url).photos.first?.edit.quarterTurns, 0)
     }
 }

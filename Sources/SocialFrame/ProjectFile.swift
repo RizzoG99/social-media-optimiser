@@ -4,7 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import SocialCore
 
-// Formato del progetto `.socialframe` (#36, ADR-022 in proposta). Il pacchetto contiene solo
+// Formato del progetto `.socialframe` (#36, ADR-022). Il pacchetto contiene solo
 // `project.json` e `Thumbnails/<id>.jpg`: gli originali non si copiano né si modificano.
 //
 // Tre livelli, nessuno dei quali è in `SocialCore`:
@@ -47,6 +47,18 @@ struct ProjectSnapshot: Equatable, Sendable {
     var activePhotoID: UUID?
     var settings = ProjectSettings()
     var photos: [PhotoSnapshot] = []
+
+    /// Ciò che decide se il progetto è modificato rispetto al file (#41): tutto tranne miniature e
+    /// segnalibri, che si rifanno senza una modifica dell'utente (miniatura dopo la decodifica,
+    /// segnalibro scaduto rigenerato).
+    var savedContent: ProjectSnapshot {
+        var content = self
+        for index in content.photos.indices {
+            content.photos[index].thumbnailJPEG = nil
+            content.photos[index].bookmark = nil
+        }
+        return content
+    }
 }
 
 /// Contenuto letto da un pacchetto, pronto per `EditorModel.restore(from:)`: le miniature sono
