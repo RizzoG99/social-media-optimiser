@@ -1,5 +1,18 @@
 # Verifica della versione 0.1
 
+## Release 0.2.0 pubblicata — 7 dicembre 2026
+
+DMG firmati Developer ID e notarizzati, costruiti dal commit `17e58e6` (tag `v0.2.0`, build 131) con Xcode 27.2 su macOS 27.2.1; checksum, notarizzazione e controlli di Gatekeeper in [rilascio.md](rilascio.md#release-020--7-dicembre-2026).
+
+### Smoke test dall'installer
+
+Computer use in background, non XCUITest. Campione: JPEG 6016×6016 generato da uno sfondo di sistema, in una cartella di prova fuori dal repository. Interfaccia in inglese.
+
+- **arm64:** app copiata con `ditto` dal DMG con quarantena in una cartella di prova e aperta con `open`; macOS l'ha avviata con App Translocation, nessun'altra istanza in esecuzione. All'avvio la schermata di benvenuto. Il campione aperto con `open -a` sul percorso dell'app in esecuzione crea un progetto "Untitled" in Portrait Post 1080×1350. Image › Rotate 90°, Edit › Undo e Redo: canvas e miniatura aggiornati. Subito dopo Undo, Redo risultava ancora disattivato nel menu e si è attivato circa mezzo secondo dopo (i menu leggono lo stato ripubblicato al giro successivo, ADR-016); non visto come difetto. File › Export… scrive `prova-instagram-portrait.jpg`, JPEG 1080×1350 sRGB. SHA-256 dell'originale identico prima e dopo. Uscita con il foglio di sistema per il "Untitled" con foto: Delete.
+- **Universale:** verificata solo con `spctl`, `codesign` e `lipo`; su Apple Silicon esegue lo stesso codice arm64.
+- File di prova, export e copia dell'app cancellati dopo la prova; app di prova tolta da LaunchServices.
+- Non provati: Intel o Rosetta, macOS 14 e 15, primo avvio senza rete dell'app copiata in Applicazioni, installazione in `/Applications`.
+
 ## Pellicola: solo le celle che cambiano (#47) — 7 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1. La pellicola non legge più una `ModelSlice` con tutte le celle: `FilmstripStore` (`EditorObservation.swift`) tiene un `FilmstripCellState` per foto e pubblica a parte l'elenco delle foto visibili. A ogni evento del model rilegge solo la foto attiva (e quella lasciata, cambiando foto); rilegge tutte le celle solo quando cambiano `items`, filtro o esportazione, e anche allora pubblica solo le celle diverse. Il corpo di `FilmstripView` dipende solo dall'elenco; selezione (scorrimento), focus (anello solo nella cella attiva) e menu contestuale non passano più dal genitore (ADR-016).
