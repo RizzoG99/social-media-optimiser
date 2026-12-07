@@ -9,7 +9,8 @@ import os
 // Regole che il resto del documento deve rispettare:
 // - nessun `UndoManager`: la cronologia resta quella del model (ADR-014) e lo stato modificato
 //   arriva da `EditorModel.onPersistentChange` → `updateChangeCount`: `.changeDone`, oppure
-//   `.changeCleared` se il model coincide di nuovo con il file (`savedContent`, #41);
+//   `.changeUndone` o `.changeCleared` se il model torna all'ultimo contenuto salvato (#41,
+//   "Stato modificato" più sotto);
 // - una sola fonte per ciò che si scrive: `takeWriteSnapshot()`, sul MainActor, presa in ogni
 //   percorso di scrittura (salvataggio, salvataggio automatico, Salva con nome, Duplica, versioni).
 //   Mai una fotografia di un salvataggio precedente;
@@ -67,7 +68,7 @@ public final class SocialFrameProject: NSDocument {
         connect(model)
         if let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) {
             model.restore(from: contents)
-            savedContent = model.projectSnapshot().savedContent
+            referencesFromRead()
         }
         return model
     }
@@ -109,61 +110,100 @@ public final class SocialFrameProject: NSDocument {
             .flatMap { $0.loadedModel.map { $0.items.map(\.url) + [$0.sourceURL].compactMap { $0 } } ?? [] }
     }
 
-    /// Un progetto "Senza titolo" senza foto non è mai modificato (ADR-022): si chiude senza
-    /// domande e non lascia file. Un progetto con file tornato esattamente al contenuto salvato
-    /// (Annulla o Ripristina fino a quello stato, #41) non è modificato. Ogni altra modifica
-    /// persistente segna il documento.
-    private func persistentChange() {
-        if fileURL == nil, model.items.isEmpty {
-            if isDocumentEdited { updateChangeCount(.changeCleared) }
-        } else if matchesSavedContent() {
-            if isDocumentEdited { updateChangeCount(.changeCleared) }
-        } else {
-            updateChangeCount(.changeDone)
-        }
+    // MARK: - Stato modificato (#41)
+    //
+    // Con il salvataggio automatico sul posto AppKit tiene due conteggi: le modifiche dall'ultima
+    // scrittura nel file (`isDocumentEdited`, azzerato da ogni salvataggio automatico) e quelle
+    // dall'ultima apertura o dall'ultimo Salva esplicito, da cui dipendono "— Modificato" nel
+    // titolo e Ripristina a › Ultimo salvataggio. `.changeDone`/`.changeRedone` li alzano entrambi,
+    // `.changeUndone` li abbassa entrambi, `.changeCleared` e Salva li azzerano; il salvataggio
+    // automatico parte già circa 100 ms dopo una modifica fatta dal menu. Il secondo conteggio non
+    // ha un'API pubblica: il documento ne tiene una copia (`explicitChanges`) e confronta il model
+    // con due riferimenti, il file (`diskContent`) e l'ultimo contenuto aperto o salvato
+    // esplicitamente (`explicitContent`). Comportamento di AppKit non documentato, controllato
+    // da `ProjectDocumentTests`.
+
+    /// Contenuto dell'ultimo pacchetto letto o scritto in `fileURL` (anche dal salvataggio
+    /// automatico), senza miniature né segnalibri (`ProjectSnapshot.savedContent`). `nil` finché
+    /// il progetto non ha un file.
+    private var diskContent: ProjectSnapshot?
+    /// Contenuto dell'ultima apertura, di Ripristina o dell'ultimo Salva / Salva con nome.
+    private var explicitContent: ProjectSnapshot?
+    /// Copia del conteggio di AppKit delle modifiche dall'ultima apertura o dall'ultimo Salva.
+    private(set) var explicitChanges = 0
+    /// `explicitChanges` quando AppKit ha preso il contatore per il salvataggio in corso.
+    private var explicitChangesAtToken = 0
+
+    /// Riferimenti dopo una lettura o un Ripristina: il file è il model.
+    private func referencesFromRead() {
+        let content = storedModel?.projectSnapshot().savedContent
+        diskContent = content
+        explicitContent = content
+        explicitChanges = 0
     }
 
-    /// Contenuto dell'ultimo pacchetto letto o scritto in `fileURL`, senza miniature né
-    /// segnalibri (`ProjectSnapshot.savedContent`). `nil` finché il progetto non ha un file: un
-    /// "Senza titolo" salvato solo in automatico altrove resta modificato, come vuole `NSDocument`.
-    private var savedContent: ProjectSnapshot?
+    /// Un progetto "Senza titolo" senza foto non è mai modificato (ADR-022): si chiude senza
+    /// domande e non lascia file. Un progetto con file tornato esattamente all'ultimo contenuto
+    /// aperto o salvato (Annulla o Ripristina fino a quello stato) non è "Modificato" nel titolo,
+    /// anche se il salvataggio automatico ha già scritto la modifica annullata.
+    private func persistentChange() {
+        reconcile(afterChange: true)
+    }
 
-    /// Il model descrive esattamente ciò che sta nel file del progetto. Sul MainActor, solo copie
-    /// e un confronto di valori (circa mezzo millisecondo con 500 foto, `docs/verifica.md`).
-    private func matchesSavedContent() -> Bool {
-        guard fileURL != nil, let savedContent, let storedModel else { return false }
-        return storedModel.projectSnapshot().savedContent == savedContent
+    /// Porta i conteggi di AppKit allo stato del model rispetto ai due riferimenti. Dopo una
+    /// modifica (`afterChange`) una differenza da entrambi conta sempre come modifica; dopo una
+    /// scrittura o un riferimento aggiornato si corregge solo uno stato incoerente.
+    private func reconcile(afterChange: Bool) {
+        guard let storedModel else { return }
+        guard fileURL != nil else {
+            if storedModel.items.isEmpty {
+                if isDocumentEdited { updateChangeCount(.changeCleared) }
+            } else if afterChange {
+                updateChangeCount(.changeDone)
+            }
+            return
+        }
+        let now = storedModel.projectSnapshot().savedContent
+        let onDisk = now == diskContent, saved = now == explicitContent
+        switch (onDisk, saved) {
+        case (true, true):
+            if isDocumentEdited || explicitChanges != 0 { updateChangeCount(.changeCleared) }
+        case (false, true):
+            // Tornato all'ultimo salvataggio, ma il file contiene ancora la modifica: si annullano
+            // le modifiche contate, così il titolo è pulito e il salvataggio automatico riscrive.
+            while explicitChanges > 0 { updateChangeCount(.changeUndone) }
+            while explicitChanges < 0 { updateChangeCount(.changeRedone) }
+            if !isDocumentEdited { updateChangeCount(.changeDone) }
+        case (true, false):
+            // Uguale al file ma diverso dall'ultimo salvataggio: il titolo resta "Modificato".
+            if explicitChanges == 0 { updateChangeCount(.changeDone) }
+        case (false, false):
+            if afterChange || !isDocumentEdited { updateChangeCount(.changeDone) }
+        }
     }
 
     /// L'app ha aggiornato da sola il riferimento ad alcuni originali (ricerca alla riapertura,
-    /// volume rimontato o rinominato, identità riletta): il riferimento salvato di quelle foto
-    /// segue, perché non è una modifica dell'utente e si scrive con il salvataggio successivo.
+    /// volume rimontato o rinominato, identità riletta): i riferimenti salvati di quelle foto
+    /// seguono, perché non è una modifica dell'utente e si scrive con il salvataggio successivo.
     /// Senza, un originale spostato o rinominato e ritrovato dal segnalibro lasciava "Modificato"
     /// dopo ogni Annulla (collaudo di #41).
     private func referencesRefreshed(_ ids: [PhotoItem.ID], includesURL: Bool) {
-        guard var content = savedContent, let storedModel else { return }
+        guard let storedModel else { return }
         let wanted = Set(ids)
         let current = Dictionary(storedModel.items.filter { wanted.contains($0.id) }.map { ($0.id, $0) },
                                  uniquingKeysWith: { first, _ in first })
-        for index in content.photos.indices {
-            guard let item = current[content.photos[index].id] else { continue }
-            content.photos[index].origin = item.origin
-            if includesURL { content.photos[index].url = item.url }
+        func refreshed(_ content: ProjectSnapshot?) -> ProjectSnapshot? {
+            guard var content else { return nil }
+            for index in content.photos.indices {
+                guard let item = current[content.photos[index].id] else { continue }
+                content.photos[index].origin = item.origin
+                if includesURL { content.photos[index].url = item.url }
+            }
+            return content
         }
-        savedContent = content
-        if isDocumentEdited, matchesSavedContent() { updateChangeCount(.changeCleared) }
-    }
-
-    /// Dopo una lettura o un salvataggio nel file del progetto lo stato modificato segue il
-    /// confronto: una modifica arrivata durante la scrittura, o annullata mentre si scriveva lo
-    /// stato precedente, resta da salvare.
-    private func reconcileWithSavedContent() {
-        guard fileURL != nil, savedContent != nil, storedModel != nil else { return }
-        if matchesSavedContent() {
-            if isDocumentEdited { updateChangeCount(.changeCleared) }
-        } else if !isDocumentEdited {
-            updateChangeCount(.changeDone)
-        }
+        diskContent = refreshed(diskContent)
+        explicitContent = refreshed(explicitContent)
+        reconcile(afterChange: false)
     }
 
     // MARK: - Stato per i menu
@@ -181,24 +221,46 @@ public final class SocialFrameProject: NSDocument {
 
     public override func updateChangeCount(_ change: NSDocument.ChangeType) {
         super.updateChangeCount(change)
+        // Copia del conteggio dall'ultima apertura o dall'ultimo Salva (vedi "Stato modificato").
+        switch NSDocument.ChangeType(rawValue: change.rawValue & ~NSDocument.ChangeType.changeDiscardable.rawValue) {
+        case .changeDone?, .changeRedone?: explicitChanges += 1
+        case .changeUndone?: explicitChanges -= 1
+        case .changeCleared?: explicitChanges = 0
+        default: break
+        }
         postStateChange()
+    }
+
+    public override func changeCountToken(for saveOperation: NSDocument.SaveOperationType) -> Any {
+        explicitChangesAtToken = explicitChanges
+        return super.changeCountToken(for: saveOperation)
     }
 
     /// Percorso della fine di un salvataggio: segna salvate le modifiche contate all'inizio.
     public override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
         super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
-        // Solo le scritture nel file del progetto spostano il riferimento; Duplica e il
-        // salvataggio automatico di un "Senza titolo" scrivono altrove.
+        // Solo le scritture nel file del progetto spostano i riferimenti; Duplica e il
+        // salvataggio automatico di un "Senza titolo" scrivono altrove. Salva e Salva con nome
+        // spostano anche l'ultimo salvataggio esplicito; restano contate le modifiche arrivate
+        // durante la scrittura.
         let written = writeState.withLock { state in defer { state.written = nil }; return state.written }
         if [.saveOperation, .saveAsOperation, .autosaveInPlaceOperation].contains(saveOperation) {
+            var content: ProjectSnapshot?
             if let written, written.operation == saveOperation {
-                savedContent = written.content
+                content = written.content
             } else if !isDocumentEdited, let storedModel {
                 // Salvataggio concluso senza una scrittura registrata (per esempio un pacchetto
                 // salvato altrove e spostato da AppKit): nulla da salvare, quindi il file è il model.
-                savedContent = storedModel.projectSnapshot().savedContent
+                content = storedModel.projectSnapshot().savedContent
             }
-            reconcileWithSavedContent()
+            if let content {
+                diskContent = content
+                if saveOperation != .autosaveInPlaceOperation {
+                    explicitContent = content
+                    explicitChanges -= explicitChangesAtToken
+                }
+            }
+            reconcile(afterChange: false)
         }
         postStateChange()
     }
@@ -250,7 +312,7 @@ public final class SocialFrameProject: NSDocument {
     private func deliverPendingRead() {
         guard let storedModel, let contents = pendingRead.withLock({ state in defer { state = nil }; return state }) else { return }
         storedModel.restore(from: contents)
-        savedContent = storedModel.projectSnapshot().savedContent
+        referencesFromRead()
     }
 
     // MARK: - Scrittura
