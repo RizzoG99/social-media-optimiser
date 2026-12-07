@@ -126,3 +126,21 @@ Pubblicata come [v0.1.0](https://github.com/RizzoG99/social-media-optimiser/rele
 - Smoke test dall'installer (computer use, non XCUITest), app copiata dal DMG con quarantena in una cartella di prova e avviata da macOS con App Translocation, nessun'altra istanza in esecuzione: dettagli in `docs/verifica.md`.
 - `.build/release` coincide con la cartella dei prodotti `swift build -c release`: i DMG stanno accanto a oggetti e moduli della build. Non cambia gli asset; da tenere presente cercandoli.
 - Non provati: Intel o Rosetta, macOS 14, primo avvio senza rete dell'app copiata in Applicazioni.
+
+## Release 0.2.0 — 7 dicembre 2026
+
+Pubblicata come [v0.2.0](https://github.com/RizzoG99/social-media-optimiser/releases/tag/v0.2.0). Tag `v0.2.0` sul commit `17e58e6b69a9227314d498f82a05f356089faf59` (merge di #51 su `main`, build **131**), da cui sono stati costruiti gli asset. Contiene i progetti `.socialframe` (#33: #36, #37, #38, #39, #41, #43), le foto non disponibili e Individua… (#31, #39), la copia all'import (#32) e la pellicola cella per cella (#47). Costruita con `./scripts/release.sh 0.2.0` in un worktree detached e pulito su quel commit; toolchain **Xcode 27.2 (27B52)**, SDK macOS 27.2, sistema macOS 27.2.1. La CI fissa la 27.1: gli asset non sono stati costruiti con quella.
+
+| Asset | Byte | SHA-256 |
+| --- | --- | --- |
+| `SocialFrame-0.2.0-universal.dmg` | 3.955.115 | `0fdab43465f4f28298dfbdc3bf09ffbac7df21a6a740191cb1895402f26e3e72` |
+| `SocialFrame-0.2.0-arm64.dmg` | 2.771.674 | `9517bd69d5a769e1fcee7382451195bbcf4d2e0b1d1160a55f24c5b5d3293d38` |
+
+- Prima della build, sullo stesso commit: `swift test --enable-code-coverage` con **255 test, 0 errori** (2 saltati: le misure su 500 foto, solo con `SOCIALFRAME_BENCHMARK=1`).
+- Notarizzazione: entrambi gli invii `Accepted` (universale `778a0152-4a99-4e97-864d-4412b6a6c7e8`, arm64 `cd5ad4ae-28c0-47e9-8907-7708b98ddcdc`); ticket graffato e `stapler validate` riuscito su entrambi i DMG.
+- `spctl` sui DMG e, da copie con l'attributo di quarantena, sulle app montate: accettati, `source=Notarized Developer ID`; `codesign --verify --deep --strict` riuscito.
+- Universale `x86_64 arm64`, arm64 solo `arm64`; `minos 14.0`, `sdk 27.2`; versione 0.2.0, build 131, `it.socialframe.editor`; risorse `AppIcon.icns`, due bundle SwiftPM, `en.lproj`, `it.lproj`, nessun bundle di test.
+- Asset riscaricati dalla release con `gh release download`: SHA-256 identici a quelli della tabella. La release contiene solo i due DMG; non è bozza né pre-release.
+- Smoke test dall'installer arm64 (computer use, non XCUITest): dettagli in `docs/verifica.md`.
+- `hdiutil create` stampa ancora l'avviso di deprecazione (macOS 27 suggerisce `diskutil image`); i DMG sono corretti.
+- Non provati: Intel o Rosetta, macOS 14 e 15, primo avvio senza rete dell'app copiata in Applicazioni.
