@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import SwiftUI
 import SocialCore
 @testable import SocialFrame
 
@@ -87,15 +88,19 @@ final class ProjectBenchmarkTests: XCTestCase {
         let identity = milliseconds { for photo in snapshot.photos { _ = FileOrigin.read(photo.url) } }
 
         // Lavoro del MainActor a ogni evento del model (pan, fotogramma): ogni porzione di ADR-016
-        // rilegge i propri valori; con 500 foto pesano pellicola e conteggi.
+        // rilegge i propri valori; con 500 foto pesano pellicola e conteggi. Dal #47 la pellicola
+        // rilegge a ogni evento solo la foto attiva; la lettura completa resta a parte, perché
+        // la pellicola la ripete quando cambia l'elenco `items` (miniatura, valutazione…).
         let rounds = 200
+        let store = FilmstripStore(model: model)
         let slices = milliseconds {
             for _ in 0..<rounds {
                 _ = ShellValues(model); _ = InspectorValues(model); _ = StatusValues(model)
-                _ = FilmstripValues(model); _ = model.windowSubtitle
+                store.update(); _ = model.windowSubtitle
             }
         } / Double(rounds)
-        let filmstrip = milliseconds { for _ in 0..<rounds { _ = FilmstripValues(model) } } / Double(rounds)
+        let filmstrip = milliseconds { for _ in 0..<rounds { store.update() } } / Double(rounds)
+        let fullRead = milliseconds { for _ in 0..<rounds { _ = FilmstripValues(model) } } / Double(rounds)
 
         // Fotogramma dell'anteprima (fuori dal MainActor nell'app) su una foto da 12 MP, per
         // confronto con il lavoro del MainActor.
@@ -125,10 +130,123 @@ final class ProjectBenchmarkTests: XCTestCase {
             lettura FileWrapper %.1f ms · decodifica JSON %.1f ms · JSON + miniature %.1f ms
             restore sul MainActor %.1f ms · fotografia sul MainActor %.2f ms
             risoluzione segnalibri %.1f ms · lettura identità %.1f ms
-            porzioni per evento del model %.3f ms (di cui pellicola %.3f ms)
+            porzioni per evento del model %.3f ms (di cui pellicola %.3f ms) · lettura completa della pellicola %.3f ms
             fotogramma dell'anteprima 1400 px da 12 MP (fuori dal MainActor) %.1f ms
             """, count, Double(size) / 1_000_000, encode, write, fileWrapper, decodeJSON, decodeAll, restore, take, resolve, identity,
-            slices, filmstrip, frame)
+            slices, filmstrip, fullRead, frame)
+        print(report)
+        XCTContext.runActivity(named: report) { _ in }
+    }
+
+    // MARK: - Pellicola con 500 foto (#47)
+
+    /// Esegue il run loop principale finché non restano blocchi pronti: le porzioni di ADR-016
+    /// leggono il model al giro successivo.
+    private func drain() {
+        for _ in 0..<4 { RunLoop.main.run(mode: .default, before: Date()) }
+    }
+
+    private func settle(_ seconds: Double = 0.3, until condition: () -> Bool = { true }) {
+        let deadline = Date().addingTimeInterval(10)
+        let minimum = Date().addingTimeInterval(seconds)
+        while Date() < deadline, Date() < minimum || !condition() { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+
+    /// Osservatore della pellicola senza vista: lo stesso lavoro del MainActor che la vista fa a
+    /// ogni evento del model.
+    /// Prima di #47 era `ModelSlice(model: model, read: FilmstripValues.init)`.
+    private func filmstripObserver(_ model: EditorModel) -> AnyObject {
+        FilmstripStore(model: model)
+    }
+
+    /// Tempi per evento del model: `main` è il solo lavoro del MainActor della pellicola (senza
+    /// vista), `hosted` include l'aggiornamento della vista SwiftUI in una finestra.
+    private struct EventTimes { var pan = 0.0, rating = 0.0, select = 0.0 }
+
+    private func measureEvents(_ model: EditorModel, window: NSWindow?) -> EventTimes {
+        func layout() {
+            guard let window else { return }
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        var times = EventTimes()
+        let middle = model.items.count / 2
+        // Trascinamento: 200 eventi come quelli del canvas.
+        model.beginInteraction()
+        let origin = model.edit
+        let pans = 200
+        times.pan = milliseconds {
+            for step in 1...pans {
+                model.pan(from: origin, translationX: Double(step % 40) * 0.002, translationY: 0)
+                drain(); layout()
+            }
+        } / Double(pans)
+        model.endInteraction()
+        settle(until: { !model.isRendering })
+        // Valutazione di una foto visibile accanto a quella attiva.
+        let rated = model.items[middle + 1].id
+        let ratings = 50
+        times.rating = milliseconds {
+            for round in 0..<ratings {
+                model.setRating(round.isMultiple(of: 2) ? .liked : .none, for: rated)
+                drain(); layout()
+            }
+        } / Double(ratings)
+        settle(0.1)
+        // Cambio foto: solo il primo giro (la decodifica arriva dopo, fuori misura).
+        let selections = 20
+        var total = 0.0
+        for round in 0..<selections {
+            let target = model.items[middle + (round.isMultiple(of: 2) ? 2 : 0)].id
+            total += milliseconds { model.select(target); drain(); layout() }
+            settle(0.05, until: { !model.isLoading && !model.isRendering })
+        }
+        times.select = total / Double(selections)
+        return times
+    }
+
+    func testFilmstripWithFiveHundredPhotos() throws {
+        let count = 500
+        let snapshot = try snapshot(count: count)
+        let url = folder.appendingPathComponent("Pellicola.socialframe")
+        try ProjectPackage.fileWrapper(for: snapshot, projectURL: url).write(to: url, options: .atomic, originalContentsURL: nil)
+        let contents = try ProjectPackage.contents(of: FileWrapper(url: url, options: .immediate), projectURL: url)
+
+        // Riferimento: il model da solo, senza pellicola.
+        let alone = EditorModel()
+        alone.restore(from: contents)
+        settle(0.5, until: { alone.document != nil && !alone.isLoading && !alone.isRendering })
+        let none = measureEvents(alone, window: nil)
+
+        // Solo MainActor: osservatore senza vista.
+        let bare = EditorModel()
+        bare.restore(from: contents)
+        settle(0.5, until: { bare.document != nil && !bare.isLoading && !bare.isRendering })
+        var observer: AnyObject? = filmstripObserver(bare)
+        drain()
+        let main = measureEvents(bare, window: nil)
+        observer = nil
+        _ = observer
+
+        // Con la vista: la pellicola reale in una finestra non mostrata, 1400 × 100 punti.
+        let model = EditorModel()
+        model.restore(from: contents)
+        settle(0.5, until: { model.document != nil && !model.isLoading && !model.isRendering })
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1400, height: 100), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: FilmstripView(model: model))
+        window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+        settle(0.2)
+        let hosted = measureEvents(model, window: window)
+        window.contentView = nil
+
+        let report = String(format: """
+            Pellicola, %d foto, ms per evento (model da solo / + porzione della pellicola / + vista SwiftUI)
+            trascinamento %.3f / %.3f / %.3f
+            valutazione %.3f / %.3f / %.3f
+            cambio foto %.3f / %.3f / %.3f
+            """, count, none.pan, main.pan, hosted.pan, none.rating, main.rating, hosted.rating,
+            none.select, main.select, hosted.select)
         print(report)
         XCTContext.runActivity(named: report) { _ in }
     }
