@@ -137,6 +137,8 @@ struct FilmstripValues: Equatable {
         let canRate: Bool
         /// Individua… e Rimuovi dal progetto sono disattivati durante un'esportazione.
         let isExporting: Bool
+        /// Filtro scelto, mostrato dal selettore Mostra del menu contestuale.
+        let filter: FilmstripFilter
 
         /// Valori dell'editor comuni a tutte le celle, letti una volta per passaggio.
         struct Context {
@@ -144,12 +146,14 @@ struct FilmstripValues: Equatable {
             let preset: Preset
             let canRate: Bool
             let isExporting: Bool
+            let filter: FilmstripFilter
 
             @MainActor init(_ model: EditorModel) {
                 selectedID = model.selectedItemID
                 preset = model.preset
                 canRate = model.canRate
                 isExporting = model.isExporting
+                filter = model.filmstripFilter
             }
         }
 
@@ -171,6 +175,7 @@ struct FilmstripValues: Equatable {
             self.selected = selected
             canRate = !selected || context.canRate
             isExporting = context.isExporting
+            filter = context.filter
         }
 
         /// Cella di una foto appena tolta dal progetto, chiesta da una vista che non si è ancora
@@ -186,13 +191,14 @@ struct FilmstripValues: Equatable {
             selected = false
             canRate = false
             isExporting = true
+            filter = .all
         }
 
         static func == (lhs: Cell, rhs: Cell) -> Bool {
             lhs.id == rhs.id && lhs.url == rhs.url && lhs.thumbnail === rhs.thumbnail &&
                 lhs.status == rhs.status && lhs.rating == rhs.rating && lhs.availability == rhs.availability &&
                 lhs.aspect == rhs.aspect && lhs.selected == rhs.selected && lhs.canRate == rhs.canRate &&
-                lhs.isExporting == rhs.isExporting
+                lhs.isExporting == rhs.isExporting && lhs.filter == rhs.filter
         }
     }
     /// Solo le foto che il filtro lascia visibili (#16).
@@ -250,7 +256,9 @@ final class FilmstripStore: ObservableObject {
     /// Posizione di ogni foto in `items` all'ultima lettura completa.
     private var indices: [PhotoItem.ID: Int] = [:]
     private var itemsChanged = true
-    private var filter: FilmstripFilter?
+    /// Filtro della pellicola: il selettore Mostra del menu della pellicola lo segue.
+    @Published private(set) var filter = FilmstripFilter.all
+    private var readFilter: FilmstripFilter?
     private var isExporting: Bool?
     private var observations: [AnyCancellable] = []
     /// Numero di letture complete (tutte le celle), per i test e le misure.
@@ -286,7 +294,7 @@ final class FilmstripStore: ObservableObject {
     func update() {
         guard let model else { return }
         let selected = model.selectedItemID
-        if itemsChanged || model.filmstripFilter != filter || model.isExporting != isExporting {
+        if itemsChanged || model.filmstripFilter != readFilter || model.isExporting != isExporting {
             readAll(model)
         } else {
             // Solo la foto attiva dipende dall'editor (modifica, formato, `canRate`); cambiando
@@ -303,7 +311,8 @@ final class FilmstripStore: ObservableObject {
     private func readAll(_ model: EditorModel) {
         fullReads += 1
         itemsChanged = false
-        filter = model.filmstripFilter
+        readFilter = model.filmstripFilter
+        if filter != model.filmstripFilter { filter = model.filmstripFilter }
         isExporting = model.isExporting
         let items = model.items
         // Valutazioni, miniature e stati cambiano più spesso dell'elenco: senza foto aggiunte,

@@ -142,6 +142,11 @@ final class FilmstripUpdateTests: XCTestCase {
         }
 
         model.select(ids[2]); try await assertMatches("cambio foto")
+        // Filtro cambiato con le stesse foto visibili: i selettori Mostra lo seguono comunque.
+        model.filmstripFilter = .hideRejected; try await assertMatches("filtro senza foto nascoste")
+        XCTAssertEqual(store.filter, .hideRejected)
+        model.filmstripFilter = .all; try await assertMatches("di nuovo tutte")
+        XCTAssertEqual(store.filter, .all)
         model.setRating(.rejected, for: ids[0]); try await assertMatches("valutazione")
         model.filmstripFilter = .hideRejected; try await assertMatches("filtro")
         let square = try XCTUnwrap(Preset.all.first { $0.width == $0.height && $0 != model.preset })

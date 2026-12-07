@@ -62,11 +62,15 @@ struct FilmstripView: View {
             }
             .onReceive(store.selection) { id in
                 guard let id else { return }
-                if reduceMotion { proxy.scrollTo(id, anchor: .center) }
-                else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
+                // Al giro successivo: una foto appena aggiunta o mostrata dal filtro ha già la
+                // sua cella (l'elenco si pubblica nello stesso passaggio della selezione).
+                DispatchQueue.main.async {
+                    if reduceMotion { proxy.scrollTo(id, anchor: .center) }
+                    else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
+                }
             }
             .onAppear { store.requestFocus = { focused = true } }
-            .contextMenu { FilmstripFilterPicker(model: model) }
+            .contextMenu { FilmstripFilterPicker(model: model, filter: store.filter) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.text("Pellicola"))
             .accessibilityIdentifier("filmstrip")
@@ -74,8 +78,12 @@ struct FilmstripView: View {
     }
 }
 
+/// Selettore Mostra dei menu contestuali. `filter` non serve al disegno (il binding legge il
+/// model) ma fa ricostruire il menu quando il filtro cambia: né la pellicola né le celle
+/// dipendono altrimenti dal filtro (#47).
 private struct FilmstripFilterPicker: View {
     let model: EditorModel
+    let filter: FilmstripFilter
 
     var body: some View {
         Picker(L10n.text("Mostra"), selection: model.binding(\.filmstripFilter)) {
@@ -116,7 +124,7 @@ private struct FilmstripItem: View {
             Button(L10n.text("Togli valutazione")) { model.setRating(.none, for: cell.id) }
                 .disabled(cell.rating == .none || !cell.canRate)
             Divider()
-            FilmstripFilterPicker(model: model)
+            FilmstripFilterPicker(model: model, filter: cell.filter)
             Divider()
             // Solo per una foto non disponibile (#39); il model ricontrolla.
             if !cell.availability.isAvailable {
