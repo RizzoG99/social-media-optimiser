@@ -2,55 +2,37 @@ import SwiftUI
 
 /// Pellicola del set (F-12): miniature del risultato modificato, nel livello
 /// contenuto come la striscia di Foto. Nessun vetro: solo controlli di sistema.
-/// Legge `FilmstripValues` (ADR-016): un trascinamento non la ricalcola.
+/// Legge `FilmstripStore` (ADR-016, #47): il corpo dipende solo dall'elenco delle foto visibili
+/// e ogni cella osserva i propri valori, quindi trascinare, cambiare foto o valutare
+/// ricalcolano solo le celle coinvolte. Le celle ricevono solo riferimenti, mai chiusure, così
+/// SwiftUI salta quelle che non cambiano.
 struct FilmstripView: View {
     let model: EditorModel
-    @StateObject private var strip: ModelSlice<FilmstripValues>
+    @StateObject private var store: FilmstripStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     init(model: EditorModel) {
         self.model = model
-        _strip = StateObject(wrappedValue: ModelSlice(model: model, read: FilmstripValues.init))
+        _store = StateObject(wrappedValue: FilmstripStore(model: model))
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
-                    ForEach(strip.values.cells) { cell in
-                        FilmstripCell(cell: cell, selected: cell.id == strip.values.selectedID, focused: focused) {
-                            focused = true
-                            model.select(cell.id)
-                        }
-                        .id(cell.id)
-                        .contextMenu {
-                            Button(L10n.text("Mi piace"), systemImage: "hand.thumbsup") { model.setRating(.liked, for: cell.id) }
-                                .disabled(cell.rating == .liked || !canRate(cell))
-                            Button(L10n.text("Non mi piace"), systemImage: "hand.thumbsdown") { model.setRating(.rejected, for: cell.id) }
-                                .disabled(cell.rating == .rejected || !canRate(cell))
-                            Button(L10n.text("Togli valutazione")) { model.setRating(.none, for: cell.id) }
-                                .disabled(cell.rating == .none || !canRate(cell))
-                            Divider()
-                            filterPicker
-                            Divider()
-                            // Solo per una foto non disponibile (#39); il model ricontrolla.
-                            if !cell.availability.isAvailable {
-                                Button(L10n.text("Individua…")) { model.locate(cell.id) }
-                                    .disabled(strip.values.isExporting)
-                            }
-                            Button(L10n.text("Rimuovi dal progetto"), systemImage: "minus.circle", role: .destructive) {
-                                model.requestRemoval(of: cell.id)
-                            }
-                            .disabled(strip.values.isExporting)
-                        }
+                    ForEach(store.ids, id: \.self) { id in
+                        FilmstripItem(state: store.cell(id), store: store, model: model)
+                            .id(id)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
+            // Solo la cella attiva legge il focus (anello d'accento).
+            .environment(\.filmstripFocused, focused)
             .overlay {
-                if strip.values.cells.isEmpty {
+                if store.ids.isEmpty {
                     // Il filtro nasconde tutte le foto: l'editor resta sulla foto attiva.
                     HStack(spacing: 8) {
                         Text(L10n.text("Nessuna foto con questo filtro."))
@@ -78,12 +60,17 @@ struct FilmstripView: View {
             .onDeleteCommand {
                 if let id = model.selectedItemID { model.requestRemoval(of: id) }
             }
-            .onChange(of: strip.values.selectedID) { _, id in
+            .onReceive(store.selection) { id in
                 guard let id else { return }
-                if reduceMotion { proxy.scrollTo(id, anchor: .center) }
-                else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
+                // Al giro successivo: una foto appena aggiunta o mostrata dal filtro ha già la
+                // sua cella (l'elenco si pubblica nello stesso passaggio della selezione).
+                DispatchQueue.main.async {
+                    if reduceMotion { proxy.scrollTo(id, anchor: .center) }
+                    else { withAnimation(.easeInOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
+                }
             }
-            .contextMenu { filterPicker }
+            .onAppear { store.requestFocus = { focused = true } }
+            .contextMenu { FilmstripFilterPicker(model: model, filter: store.filter) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.text("Pellicola"))
             .accessibilityIdentifier("filmstrip")
@@ -91,15 +78,76 @@ struct FilmstripView: View {
     }
 }
 
-extension FilmstripView {
-    /// La foto attiva non si valuta mentre si apre un'altra foto (`EditorModel.canRate`).
-    private func canRate(_ cell: FilmstripValues.Cell) -> Bool {
-        cell.id != strip.values.selectedID || strip.values.canRate
-    }
+/// Selettore Mostra dei menu contestuali. `filter` non serve al disegno (il binding legge il
+/// model) ma fa ricostruire il menu quando il filtro cambia: né la pellicola né le celle
+/// dipendono altrimenti dal filtro (#47).
+private struct FilmstripFilterPicker: View {
+    let model: EditorModel
+    let filter: FilmstripFilter
 
-    private var filterPicker: some View {
+    var body: some View {
         Picker(L10n.text("Mostra"), selection: model.binding(\.filmstripFilter)) {
             ForEach(FilmstripFilter.allCases) { filter in Text(filter.title).tag(filter) }
+        }
+    }
+}
+
+private struct FilmstripFocusedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Vero mentre la pellicola ha il focus: lo legge solo l'anello della cella attiva.
+    var filmstripFocused: Bool {
+        get { self[FilmstripFocusedKey.self] }
+        set { self[FilmstripFocusedKey.self] = newValue }
+    }
+}
+
+/// Una cella con il suo menu contestuale. Osserva solo i propri valori (#47).
+private struct FilmstripItem: View {
+    @ObservedObject var state: FilmstripCellState
+    let store: FilmstripStore
+    let model: EditorModel
+
+    var body: some View {
+        let cell = state.values
+        FilmstripCell(cell: cell) {
+            store.requestFocus()
+            model.select(cell.id)
+        }
+        .contextMenu {
+            Button(L10n.text("Mi piace"), systemImage: "hand.thumbsup") { model.setRating(.liked, for: cell.id) }
+                .disabled(cell.rating == .liked || !cell.canRate)
+            Button(L10n.text("Non mi piace"), systemImage: "hand.thumbsdown") { model.setRating(.rejected, for: cell.id) }
+                .disabled(cell.rating == .rejected || !cell.canRate)
+            Button(L10n.text("Togli valutazione")) { model.setRating(.none, for: cell.id) }
+                .disabled(cell.rating == .none || !cell.canRate)
+            Divider()
+            FilmstripFilterPicker(model: model, filter: cell.filter)
+            Divider()
+            // Solo per una foto non disponibile (#39); il model ricontrolla.
+            if !cell.availability.isAvailable {
+                Button(L10n.text("Individua…")) { model.locate(cell.id) }
+                    .disabled(cell.isExporting)
+            }
+            Button(L10n.text("Rimuovi dal progetto"), systemImage: "minus.circle", role: .destructive) {
+                model.requestRemoval(of: cell.id)
+            }
+            .disabled(cell.isExporting)
+        }
+    }
+}
+
+/// Anello d'accento della cella attiva mentre la pellicola ha il focus. Vista propria: solo
+/// la cella attiva dipende dal focus.
+private struct FilmstripFocusRing: View {
+    @Environment(\.filmstripFocused) private var focused
+
+    var body: some View {
+        if focused {
+            RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 3)
         }
     }
 }
@@ -126,9 +174,13 @@ enum RatingKeys {
 
 struct FilmstripCell: View {
     let cell: FilmstripValues.Cell
-    let selected: Bool
-    let focused: Bool
     let action: () -> Void
+    private var selected: Bool { cell.selected }
+
+#if DEBUG
+    /// Solo per i test (#47): chiamata a ogni valutazione del corpo di una cella.
+    @MainActor static var bodyEvaluated: ((PhotoItem.ID) -> Void)?
+#endif
 
     static let thumbnailHeight: CGFloat = 64
     @Environment(\.colorSchemeContrast) private var contrast
@@ -148,6 +200,9 @@ struct FilmstripCell: View {
 
     private var status: PhotoStatus { cell.status }
     var body: some View {
+#if DEBUG
+        let _ = Self.bodyEvaluated?(cell.id)
+#endif
         Button(action: action) {
             thumbnail
                 .frame(width: Self.thumbnailWidth(aspect: cell.aspect), height: Self.thumbnailHeight)
@@ -164,10 +219,7 @@ struct FilmstripCell: View {
                 .overlay(alignment: .bottomTrailing) { availabilityBadge.padding(6) }
                 .padding(3)
                 .overlay {
-                    if selected && focused {
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 3)
-                    }
+                    if selected { FilmstripFocusRing() }
                 }
                 .contentShape(Rectangle())
         }

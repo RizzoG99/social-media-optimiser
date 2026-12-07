@@ -115,14 +115,14 @@ final class ObservationRegressionTests: XCTestCase {
         let model = try await loadedModel(files: 2)
         let shell = ModelSlice(model: model, read: ShellValues.init)
         let inspector = ModelSlice(model: model, read: InspectorValues.init)
-        let filmstrip = ModelSlice(model: model, read: FilmstripValues.init)
+        let filmstrip = FilmstripStore(model: model)
         try await Task.sleep(for: .milliseconds(50))
         var counts = (shell: 0, inspector: 0, filmstrip: 0)
         let observations = [
             shell.$values.dropFirst().sink { _ in counts.shell += 1 },
             inspector.$values.dropFirst().sink { _ in counts.inspector += 1 },
-            filmstrip.$values.dropFirst().sink { _ in counts.filmstrip += 1 },
-        ]
+            filmstrip.$ids.dropFirst().sink { _ in counts.filmstrip += 1 },
+        ] + filmstrip.ids.map { filmstrip.cell($0).$values.dropFirst().sink { _ in counts.filmstrip += 1 } }
         defer { observations.forEach { $0.cancel() } }
 
         try await drag(model, endsGesture: false)
