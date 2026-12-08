@@ -1,6 +1,8 @@
 # HIG macOS e Liquid Glass
 
-Regole distillate dalle pagine Apple lette il 12 novembre 2026 (date di aggiornamento tra parentesi). Le pagine HIG sono renderizzate in JavaScript: per ricontrollarle usa un browser, non un fetch HTML. Se una regola qui sembra superata, apri la fonte e aggiorna questo file con la nuova data.
+Regole distillate dalle pagine Apple lette il 12 novembre 2026 e, per barra dei menu, tastiera, puntatore, annulla, slider, trascinamento, file e impostazioni, l'8 dicembre 2026 (date di aggiornamento di Apple tra parentesi; "senza data" se la pagina non ne dichiara una). L'8 dicembre 2026 le date delle pagine già citate risultavano invariate. Se una regola qui sembra superata, ricontrolla la fonte e aggiorna questo file con la nuova data.
+
+**Come ricontrollare una pagina.** L'HTML delle HIG è renderizzato in JavaScript, ma Apple serve lo stesso contenuto in JSON a `https://developer.apple.com/tutorials/data/design/human-interface-guidelines/<pagina>.json`, dove `<pagina>` è l'ultimo tratto dell'URL (`toolbars`, `the-menu-bar`…). La data dell'ultima modifica e la sua descrizione stanno in `metadata.customMetadata["alert-date"]` e `["alert-text"]`; il testo in `primaryContentSections[].content[]` (blocchi `heading`, `paragraph`, `unorderedList`, `table`), con i titoli dei link in `references`. Basta `curl` più `jq` per confrontare le date con quelle tra parentesi qui sotto. Riassumi con parole tue: il testo è di Apple, non va copiato nel repository.
 
 ## Livelli: navigazione sopra, contenuto sotto
 
@@ -56,6 +58,7 @@ Fonti: [Split views](https://developer.apple.com/design/human-interface-guidelin
 - Layout sidebar + contenuto + inspector con `NavigationSplitView` e `inspector(isPresented:content:)`: il sistema applica il materiale corretto e l'inspector ha uno strato più sobrio della sidebar.
 - L'inspector mostra i dettagli della selezione corrente e si aggiorna con essa. Preferisci controlli di regolazione diretta (slider, stepper) a passaggi multipli.
 - Pannelli nascondibili: offri più modi per riaprirli (pulsante trailing in toolbar, comando di menu con scorciatoia). Nel menu: "Mostra inspector", senza la parola "pannello".
+- Un pannello flottante (`NSPanel`) non entra nell'elenco finestre del menu Finestra, non ha il pulsante di riduzione nel Dock, torna davanti quando l'app si attiva e si nasconde quando l'app è inattiva. Lo stile HUD scuro solo in app di media e quando un pannello standard coprirebbe il contenuto, piccolo, con poco colore e quasi senza controlli: in generale preferisci il pannello standard ([Panels](https://developer.apple.com/design/human-interface-guidelines/panels), senza data).
 - Larghezze minime e massime ragionevoli; divisore sottile.
 - Controlla le safe area accanto a sidebar e inspector perché il contenuto vi passi sotto correttamente.
 
@@ -87,6 +90,91 @@ Fonte: [Menus](https://developer.apple.com/design/human-interface-guidelines/men
 
 - Icone nei menu con parsimonia: azioni comuni e funzioni chiave, concetti visivi come ruotare o capovolgere. Icone per tutte le voci di un gruppo o per nessuna; nessuna icona se non ce n'è una chiara.
 - Usa le icone standard per le azioni comuni; ellissi quando servono altre scelte; voci non disponibili attenuate ma menu sempre apribile.
+
+## Barra dei menu
+
+Fonte: [The menu bar](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar) (9 giu 2025).
+
+- **Ordine fisso:** menu app, Archivio (File), Modifica, Formato, Vista, menu specifici dell'app, Finestra, Aiuto. I menu propri dell'app stanno tra Vista e Finestra, dal più generale al più specifico, e se possibile rispecchiano la gerarchia dei dati (qui: progetto, foto, immagine). Formato si omette se l'app non modifica testo formattato.
+- **Stesso insieme di voci sempre:** una voce non applicabile si disattiva, non si nasconde. Vale anche per le voci che dipendono dalla foto attiva o dal progetto davanti.
+- **Ogni comando nella barra dei menu**, anche se raro o già presente in toolbar, inspector o menu contestuale: è lì che si cerca un comando, si scopre la scorciatoia e lo raggiunge l'Accesso completo da tastiera.
+- Titoli dei menu brevi, meglio di una parola.
+- **Menu app:** Informazioni su (con separatore subito dopo, nome breve, senza numero di versione), Impostazioni… solo per impostazioni dell'app; quelle del documento vanno nel menu Archivio.
+- **Menu Archivio:** Nuovo, Apri…, Apri recente (nomi riconoscibili, mai percorsi, dal più recente, con Cancella menu), Chiudi, Salva, Duplica (preferito a Salva come/Esporta per creare una copia del documento), Rinomina…, Sposta in…, Esporta come… (solo per formati che l'app non apre; dopo l'export il documento resta aperto e il file esportato non si apre), Ripristina a. Salvataggio automatico periodico.
+- **Menu Modifica:** Annulla e Ripeti in cima, con il bersaglio nel titolo ("Annulla Ritaglio"); Elimina, non "Cancella" o "Rimuovi", per l'equivalente del tasto Elimina.
+- **Menu Vista:** esiste anche se offre solo Schermo intero. Le voci mostra/nascondi riflettono lo stato attuale ("Nascondi barra laterale" quando è visibile). Contiene mostra/nascondi barra degli strumenti, Personalizza barra degli strumenti, mostra/nascondi barra laterale, Entra/Esci da schermo intero.
+- **Menu Finestra:** esiste anche con una sola finestra, con Contrai e Zoom per l'accesso da tastiera; può mostrare e nascondere pannelli; elenca le finestre aperte in ordine alfabetico, senza pannelli né viste modali. Zoom non entra in schermo intero.
+- **Voci dinamiche** (cambiano tenendo premuto un tasto modificatore, come Contrai → Contrai tutto con Opzione): rare, un solo modificatore, mai unico modo per fare qualcosa, solo nella barra dei menu.
+
+## Tastiera e scorciatoie
+
+Fonte: [Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards) (9 giu 2025).
+
+- Supporta l'**Accesso completo da tastiera**: finestre, menu e controlli raggiungibili e attivabili solo da tastiera. Provalo attivandolo in Impostazioni di Sistema › Accessibilità.
+- **Non riusare le scorciatoie standard** per altre azioni. Quelle che un editor di foto incontra più spesso: ⌘Z/⇧⌘Z annulla/ripeti, ⌘A/⇧⌘A seleziona/deseleziona tutto, ⌘N nuovo, ⌘O apri, ⌘S salva, ⇧⌘S duplica, ⌘W chiudi, ⌘P stampa, ⌘, impostazioni, ⌘? aiuto, ⌘M contrai, ⌘H nascondi, ⌘Q esci, ⌥⌘I finestra inspector, ⌥⌘T mostra/nascondi barra degli strumenti, ⌃⌘F schermo intero, ⌘F trova, Esc e ⌘. annullano l'operazione in corso, ⌘\` finestra successiva. Una standard si ridefinisce solo se la sua azione non ha senso nell'app (es. ⌘I senza testo da rendere corsivo → Informazioni).
+- **Scorciatoie personalizzate** solo per i comandi dell'app usati più spesso. ⌘ come modificatore principale, ⇧ come secondario per un comando collegato, ⌥ di rado per funzioni avanzate, ⌃ da evitare (lo usa il sistema). Con modificatori diversi da ⌘ usa solo lettere, perché altri caratteri cambiano tra tastiere.
+- Ordine dei modificatori nella visualizzazione: ⌃ ⌥ ⇧ ⌘. Non aggiungere ⇧ a un tasto con carattere superiore: si scrive ⌘? non ⇧⌘/.
+- Non creare una scorciatoia aggiungendo un modificatore a una esistente per un comando non collegato (⇧⌘Z deve restare legato ad annulla/ripeti).
+- Modificatori durante i gesti: ⌘ mentre si trascina sposta in gruppo, ⇧ mentre si ridimensiona vincola le proporzioni, un tasto freccia tenuto premuto sposta la selezione dell'unità minima dell'app.
+
+## Puntatore e gesti
+
+Fonte: [Pointing devices](https://developer.apple.com/design/human-interface-guidelines/pointing-devices) (28 ott 2026).
+
+- Gesti coerenti con il sistema e mai ridefiniti quelli di sistema: pizzico per lo zoom, rotazione con due dita, smart zoom, scorrimento, clic secondario per il menu contestuale. Lo stesso risultato con mouse, trackpad, tocco o tastiera, anche con i modificatori.
+- **Cursori standard per significato:** freccia per selezionare e interagire; mano aperta quando il contenuto si può trascinare (SwiftUI `grabIdle`) e mano chiusa mentre lo si trascina (`grabActive`); croce per una selezione rettangolare precisa (`rectSelection`, come in Anteprima); `frameResize(position:directions:)` per lati e angoli di un rettangolo ridimensionabile, con la variante a una sola direzione quando ha raggiunto il minimo o il massimo; `zoomIn`/`zoomOut` su un canvas; non consentito durante un trascinamento che non si può rilasciare lì; copia con ⌥ durante un trascinamento.
+- Il puntatore rivela i controlli che si riducono o svaniscono da soli.
+- **Mac con schermo touch:** un controllo che appare solo al passaggio del puntatore deve comparire toccandone la zona, se è essenziale (non per tooltip o informazioni statiche); il tocco che lo rivela non lo attiva e non cambia la selezione; si nasconde dopo l'uso o dopo qualche secondo; i controlli essenziali nascosti stanno anche in un menu contestuale (tocco prolungato). Non renderli sempre visibili solo per il tocco.
+
+## Annulla e ripristina
+
+Fonte: [Undo and redo](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo) (senza data).
+
+- Annulla e Ripeti in cima al menu Modifica con ⌘Z e ⇧⌘Z. Pulsanti dedicati solo se davvero necessari, con i simboli di sistema e in toolbar.
+- Rendi prevedibile il risultato: il titolo della voce nomina l'operazione ("Annulla Raddrizza").
+- **Mostra l'effetto**: se l'operazione annullata riguarda qualcosa fuori vista (un'altra foto, una parte del canvas non visibile), portalo in vista, altrimenti si annulla ancora pensando che non sia successo nulla.
+- Nessun limite superfluo: ci si aspetta di poter annullare tutto dall'apertura o dall'ultimo salvataggio. Valuta di raggruppare regolazioni successive della stessa proprietà in un solo passo e di offrire un modo per annullare tutto da quel punto.
+
+## Slider
+
+Fonte: [Sliders](https://developer.apple.com/design/human-interface-guidelines/sliders) (21 giu 2023).
+
+- Minimo sul lato leading, massimo sul trailing; un valore che ruota senza fine (angoli) può usare uno slider circolare.
+- **Anteprima dal vivo** mentre il valore cambia.
+- Etichetta che introduce lo slider. Tacche per scale con punti di riferimento, etichettando di solito solo minimo e massimo; tooltip con il valore del cursore al passaggio del puntatore.
+- Per intervalli ampi affianca un campo di testo e uno stepper per il valore esatto.
+- Personalizza l'aspetto (colori, icone ai lati) solo se comunica qualcosa.
+
+## Trascinamento
+
+Fonte: [Drag and drop](https://developer.apple.com/design/human-interface-guidelines/drag-and-drop) (24 ott 2023).
+
+- Supportalo dove le persone lo provano e offri sempre un'alternativa da menu.
+- Nello stesso contenitore il rilascio sposta, tra contenitori o app diverse copia; ⌥ al rilascio forza la copia nello stesso contenitore. Scegli il comportamento che rischia meno perdite di dati.
+- Multi-elemento quando ha senso, con un badge numerico; se la destinazione accetta solo alcuni elementi, aggiorna il numero.
+- **Feedback continuo:** immagine di trascinamento traslucida dopo circa 3 punti di movimento; evidenzia la destinazione solo mentre il contenuto è sopra e solo se può accettarlo; cursore "non consentito" altrimenti; animazione di ritorno o dissolvenza quando il rilascio fallisce; avanzamento visibile se il trasferimento richiede tempo.
+- Dopo il rilascio il contenuto resta selezionato nella destinazione. Il rilascio si può annullare; se non si può, chiedi conferma prima.
+- Accetta la versione più ricca offerta; quando si trascina fuori, offri più versioni dalla più fedele alla meno fedele. Valuta il trascinamento verso il Finder in un formato che l'app riapre.
+- Permetti di trascinare da una finestra inattiva senza attivarla e con un solo movimento (selezione e trascinamento insieme).
+
+## File e salvataggio
+
+Fonte: [File management](https://developer.apple.com/design/human-interface-guidelines/file-management) (10 giu 2024).
+
+- Nuovo e Apri nel menu Archivio con le scorciatoie standard; pannello di apertura di sistema salvo motivi seri. Il pulsante del pannello può nominare il compito ("Importa" invece di "Apri"); valuta la selezione multipla.
+- **Salvataggio automatico** periodico, alla chiusura e al cambio di app: il lavoro resta salvo finché la persona non annulla o elimina.
+- Un documento nuovo si chiama "Senza titolo" finché non riceve un nome; il pannello di salvataggio permette nome, posizione e formato e può avere una vista accessoria con opzioni pertinenti.
+- Estensioni dei file nascoste di default, ma visibili se la persona lo sceglie, con la scelta rispettata in ogni pannello.
+- Per un tipo di file proprio valuta un generatore Quick Look, così Finder e Spotlight mostrano un'anteprima.
+
+## Impostazioni
+
+Fonte: [Settings](https://developer.apple.com/design/human-interface-guidelines/settings) (10 giu 2024).
+
+- Poche impostazioni, valori predefiniti buoni per la maggior parte delle persone. Niente copie di impostazioni di sistema (accessibilità, aspetto, scorrimento) e niente domande su ciò che l'app può rilevare da sola.
+- Nella finestra Impostazioni (⌘, dal menu app) solo opzioni generali e cambiate di rado. Le opzioni di un compito (mostrare o nascondere parti della vista, filtri, ordinamento) stanno dove agiscono; quelle del documento nel menu Archivio.
+- Nessun pulsante Impostazioni nella toolbar della finestra principale.
+- Finestra Impostazioni: pulsanti di riduzione e ingrandimento disattivati; toolbar non personalizzabile, sempre visibile, con il pannello attivo indicato; titolo uguale al pannello visibile (o "Impostazioni di <App>" con un solo pannello); riapre l'ultimo pannello usato.
 
 ## Accessibilità e impostazioni di sistema
 
