@@ -344,7 +344,6 @@ struct EditorCanvas: View {
                 // Un gesto in corso appartiene alla foto modificata, che ora non è più a schermo.
                 if dragOrigin != nil || magnifyOrigin != nil { model.endInteraction() }
                 dragOrigin = nil; magnifyOrigin = nil; viewDragOrigin = nil; hoverPoint = nil
-                NSCursor.arrow.set()
                 model.prepareOriginalPreview()
             }
             // Se l'originale non si può preparare, l'errore compare e il canvas torna al risultato
@@ -381,7 +380,7 @@ struct EditorCanvas: View {
                 }
             }
             .onChange(of: tools.cloneMode) { _, enabled in
-                hoverPoint = nil; NSCursor.arrow.set()
+                hoverPoint = nil
                 if enabled && tools.cropping { tools.resetView() }
             }
             .onChange(of: model.isLoading) { _, loading in
@@ -551,19 +550,13 @@ struct EditorCanvas: View {
 
     private func interactiveCanvas(image: NSImage, size: CGSize) -> some View {
         decoratedCanvas(image: image, size: size)
-            .overlay { if !tools.cropping { CanvasPointer(clone: tools.cloneMode).allowsHitTesting(false) } }
+            .canvasCursor(canvasCursor)
             .gesture(panGesture(size: size))
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
-                    // Nel ritaglio il cursore lo decide la selezione (mano dentro, freccia fuori).
-                    guard !tools.cropping else { return }
-                    if !tools.cloneMode { NSCursor.openHand.set() }
-                    if tools.cloneMode {
-                        NSCursor.crosshair.set()
-                        hoverPoint = normalizedPoint(location, in: size)
-                    }
-                case .ended: hoverPoint = nil; NSCursor.arrow.set()
+                    if tools.cloneMode && !tools.cropping { hoverPoint = normalizedPoint(location, in: size) }
+                case .ended: hoverPoint = nil
                 }
             }
             .simultaneousGesture(cloneGesture(size: size))
@@ -577,6 +570,13 @@ struct EditorCanvas: View {
             })
     }
 
+    /// Nel ritaglio il cursore lo decide la selezione (`CropOverlay`); fuori resta la freccia.
+    private var canvasCursor: CanvasCursor {
+        if tools.cropping { return .arrow }
+        if tools.cloneMode { return .crosshair }
+        return dragOrigin == nil && viewDragOrigin == nil ? .openHand : .closedHand
+    }
+
     private func panGesture(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 1).onChanged { value in
             guard !model.isLoading, !tools.cloneMode, !tools.cropping else { return }
@@ -585,7 +585,6 @@ struct EditorCanvas: View {
                 viewState.viewOffset = CGSize(width: viewDragOrigin!.width + value.translation.width, height: viewDragOrigin!.height + value.translation.height)
                 return
             }
-            NSCursor.closedHand.set()
             if dragOrigin == nil {
                 model.beginInteraction()
                 model.checkpoint(); model.clearCloneStrokes(); tools.cloneSource = nil; dragOrigin = model.edit
@@ -595,7 +594,7 @@ struct EditorCanvas: View {
                       translationY: -Double(value.translation.height / size.height))
         }.onEnded { _ in
             if dragOrigin != nil { model.endInteraction() }
-            dragOrigin = nil; viewDragOrigin = nil; NSCursor.openHand.set()
+            dragOrigin = nil; viewDragOrigin = nil
         }
     }
 
