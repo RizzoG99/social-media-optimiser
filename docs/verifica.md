@@ -723,3 +723,11 @@ Il set di foto è arrivato su `main` mentre questi rami erano aperti. Nell'union
 - Le miniature del set aprono i file con `preparesForEditing: false`: nessuno sviluppo RAW né proxy per foto che non entrano nell'editor.
 
 Collaudo nella copia isolata `it.socialframe.perf` con la scheda SD: `open -a` con quattro file (JPG e RAF) apre una sola finestra con un set di quattro foto nell'ordine (“Foto nel set: 4 · aggiunte: 4”), miniatura RAF presente; selezione del RAF dalla pellicola; Immagine ▸ Foto successiva dal menu passa alla foto 3 di 4; con il set aperto, `open -a` con altri due file mostra una sola domanda Aggiungi/Sostituisci e Aggiungi porta il set a sei foto. Suite completa: 70 test. Non ripetuti dopo l'unione: trascinamento sintetico con `sample` ed export RAF dal pannello.
+
+## Cursore del canvas durante l'import e nel ritaglio (#53) — 8 dicembre 2026
+
+Causa riprodotta tracciando `-[NSCursor set]` in una copia isolata (`it.socialframe.editor.cursortest`, macOS 27.2.1): durante un import AppKit richiama `NSHostingView.cursorUpdate` circa ogni 25 ms anche a mouse fermo e rimette la freccia, perché il cursore del canvas era imposto con `NSCursor.set()` e SwiftUI non lo conosceva. Con `pointerStyle` lo stesso richiamo riapplica il cursore dichiarato.
+
+Dopo la correzione, con JPEG sintetici 6000×4000 e il cursore realmente mostrato dal sistema (`NSCursor.currentSystem`): mano stabile durante un import di 150 foto; Composizione mano aperta/chiusa; timbro clone mirino; Ritaglia mano dentro (chiusa spostando la selezione), ridimensionamento verticale, orizzontale e diagonale su lati e angoli, freccia fuori; trascinando il lato sinistro la selezione si ridimensiona. Il tracciamento è stato rimosso. Suite `swift test` e `build-app.sh` superati.
+
+Limiti: movimenti sintetici con computer use, non un mouse o trackpad fisico; nessun test automatico, perché il cursore dipende da AppKit; macOS 14 non provato, usa ancora `NSCursor.set()` e può sfarfallare. Non provati il ritaglio durante un import, lo Spazio+trascinamento al 100% né l'export dopo il ridimensionamento dai lati (geometria invariata rispetto alle maniglie centrali).

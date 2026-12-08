@@ -7,7 +7,8 @@
 - Ritagliare da ogni bordo e angolo, applicare, annullare/ripristinare; ripetere con rotazione, livellamento, timbri e limite 8×. Esc conserva geometria e timbri.
 - Riattivare Ritaglia dopo lo zoom: il contesto più ampio e la selezione devono ricostruire l’inquadratura corrente. Applica senza movimento non aggiunge undo e conserva timbri.
 - In Inquadratura e Strumenti nessuna griglia con Regola dei terzi scelta; in Ritaglia la griglia è dentro la selezione e la segue trascinando maniglie d’angolo e di lato; fuori dalla selezione nessuna linea. Tornando a Ritaglia tipo e opacità sono quelli scelti (#10, #13).
-- In Ritaglia trascinare dentro la selezione: la selezione segue il puntatore, si ferma ai bordi del contesto, cursore a mano aperta/chiusa dentro e di ridimensionamento sulle maniglie; frecce con il canvas a fuoco spostano dell’1%. Applica, un solo annulla torna all’inquadratura precedente; Esc scarta lo spostamento; esportare (#14).
+- In Ritaglia trascinare dentro la selezione: la selezione segue il puntatore, si ferma ai bordi del contesto, cursore a mano aperta/chiusa dentro, di ridimensionamento sui lati interi (trascinabili) e sulle maniglie, diagonale sugli angoli, freccia fuori; frecce con il canvas a fuoco spostano dell’1%. Applica, un solo annulla torna all’inquadratura precedente; Esc scarta lo spostamento; esportare (#14).
+- Importare oltre 100 foto e, durante l’import, muovere e fermare il mouse sulla foto: la mano resta stabile (#53). Trascinando è chiusa; con il timbro clone è un mirino.
 - Doppio clic foto alterna Adatta/100% senza cambiare la composizione; controllare griglie, coordinate clone e Spazio+drag della vista.
 - Doppio clic slider ripristina il default; undo geometrico torna direttamente al valore precedente, senza il primo clic intermedio.
 - Confrontare i quattro livelli di nitidezza a 100% su dettagli e superfici uniformi. Esportare JPEG/PNG con dimensioni e sRGB corretti.

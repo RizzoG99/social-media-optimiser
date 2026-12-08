@@ -80,18 +80,59 @@ final class ResetSlider: NSSlider {
     }
 }
 
-struct CanvasPointer: NSViewRepresentable {
-    let clone: Bool
-    func makeNSView(context: Context) -> PointerView { PointerView() }
-    func updateNSView(_ view: PointerView, context: Context) {
-        view.cursor = clone ? .crosshair : .openHand
-        view.window?.invalidateCursorRects(for: view)
+/// Cursore di una zona del canvas. Si dichiara con `canvasCursor`, mai con `NSCursor.set()`:
+/// durante gli aggiornamenti della finestra (per esempio un import) AppKit richiama
+/// `NSHostingView.cursorUpdate` anche a mouse fermo e sostituisce il cursore imposto a mano
+/// con quello che SwiftUI conosce, cioè la freccia (#53).
+enum CanvasCursor: Equatable {
+    case arrow, openHand, closedHand, crosshair
+    /// Ridimensionamento di un lato o di un angolo; `x` e `y` sono 0, 0.5 o 1 dall'alto a sinistra.
+    case resize(x: CGFloat, y: CGFloat)
+
+    @available(macOS 15.0, *)
+    var pointerStyle: PointerStyle {
+        switch self {
+        case .arrow: .default
+        case .openHand: .grabIdle
+        case .closedHand: .grabActive
+        case .crosshair: .rectSelection
+        case let .resize(x, y): .frameResize(position: Self.position(x: x, y: y))
+        }
+    }
+
+    @available(macOS 15.0, *)
+    static func position(x: CGFloat, y: CGFloat) -> FrameResizePosition {
+        if x == 0.5 { return y == 0 ? .top : .bottom }
+        if y == 0.5 { return x == 0 ? .leading : .trailing }
+        if y == 0 { return x == 0 ? .topLeading : .topTrailing }
+        return x == 0 ? .bottomLeading : .bottomTrailing
+    }
+
+    /// Solo macOS 14, che non ha `pointerStyle`.
+    var fallback: NSCursor {
+        switch self {
+        case .arrow: .arrow
+        case .openHand: .openHand
+        case .closedHand: .closedHand
+        case .crosshair: .crosshair
+        case let .resize(x, _): x == 0.5 ? .resizeUpDown : .resizeLeftRight
+        }
     }
 }
-final class PointerView: NSView {
-    var cursor: NSCursor = .openHand
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func resetCursorRects() { addCursorRect(visibleRect, cursor: cursor) }
+
+extension View {
+    @ViewBuilder func canvasCursor(_ cursor: CanvasCursor) -> some View {
+        if #available(macOS 15.0, *) {
+            pointerStyle(cursor.pointerStyle)
+        } else {
+            onContinuousHover { phase in
+                // La freccia è il cursore di partenza: imporla qui contenderebbe il puntatore alle
+                // zone sovrapposte (selezione del ritaglio sopra il canvas).
+                guard cursor != .arrow else { return }
+                if case .active = phase { cursor.fallback.set() } else { NSCursor.arrow.set() }
+            }
+        }
+    }
 }
 
 struct CloneToolIcon: Shape {
@@ -105,7 +146,8 @@ struct CloneToolIcon: Shape {
 }
 
 /// Selezione del ritaglio sopra il contesto: oscuramento esterno, griglia di composizione
-/// dentro la selezione (#10), trascinamento interno per spostarla (#14) e 8 maniglie.
+/// dentro la selezione (#10), trascinamento interno per spostarla (#14), 8 maniglie e
+/// quattro lati trascinabili per ridimensionarla.
 struct CropOverlay: View {
     @Binding var rect: CGRect
     let minimum: CGFloat
@@ -136,43 +178,56 @@ struct CropOverlay: View {
             // Area interna: trascinarla sposta la selezione senza uscire dal ritaglio.
             Rectangle().fill(.clear).contentShape(Rectangle())
                 .frame(width: rect.width * s.width, height: rect.height * s.height)
+                // Prima di `position`, che occupa l'intera tela: fuori dalla selezione resta la freccia.
+                .canvasCursor(moveOrigin == nil ? .openHand : .closedHand)
                 .position(x: rect.midX * s.width, y: rect.midY * s.height)
                 .gesture(DragGesture(minimumDistance: 1).onChanged { v in
                     if moveOrigin == nil { moveOrigin = rect }
                     guard let o = moveOrigin else { return }
-                    NSCursor.closedHand.set()
                     rect = CropSelectionGeometry.moved(o, dx: v.translation.width / s.width, dy: v.translation.height / s.height)
-                }.onEnded { _ in moveOrigin = nil; NSCursor.openHand.set() })
-                .onHover { inside in (inside ? NSCursor.openHand : NSCursor.arrow).set() }
+                }.onEnded { _ in moveOrigin = nil })
                 .accessibilityLabel(Text("Selezione ritaglio"))
             Rectangle().stroke(.white, lineWidth: 1)
                 .frame(width: rect.width * s.width, height: rect.height * s.height)
                 .position(x: rect.midX * s.width, y: rect.midY * s.height).allowsHitTesting(false)
+            // Lati interi, sotto le maniglie: stesso ridimensionamento della maniglia centrale.
+            ForEach(0..<4) { index in
+                let x: CGFloat = [0.5, 1, 0.5, 0][index]
+                let y: CGFloat = [0, 0.5, 1, 0.5][index]
+                Rectangle().fill(.clear)
+                    .frame(width: x == 0.5 ? rect.width * s.width : 12, height: y == 0.5 ? rect.height * s.height : 12)
+                    .contentShape(Rectangle())
+                    .canvasCursor(.resize(x: x, y: y))
+                    .position(x: (rect.minX + x * rect.width) * s.width, y: (rect.minY + y * rect.height) * s.height)
+                    .gesture(resize(x: x, y: y, in: s))
+                    .accessibilityHidden(true)
+            }
             ForEach(0..<8) { index in
                 let x: CGFloat = [0, 0.5, 1, 1, 1, 0.5, 0, 0][index]
                 let y: CGFloat = [0, 0, 0, 0.5, 1, 1, 1, 0.5][index]
                 Rectangle().fill(.white).frame(width: 12, height: 12)
                     .padding(6).contentShape(Rectangle())
+                    .canvasCursor(.resize(x: x, y: y))
                     .position(x: (rect.minX + x * rect.width) * s.width, y: (rect.minY + y * rect.height) * s.height)
-                    .gesture(DragGesture().onChanged { v in
-                        if origin == nil { origin = rect }
-                        guard let o = origin else { return }
-                        let dx = v.translation.width / s.width, dy = v.translation.height / s.height
-                        let delta = x == 0.5 ? (y == 0 ? -dy : dy) : y == 0.5 ? (x == 0 ? -dx : dx) : abs(dx) > abs(dy) ? (x == 0 ? -dx : dx) : (y == 0 ? -dy : dy)
-                        let anchorX = x == 0.5 ? o.midX : x == 0 ? o.maxX : o.minX
-                        let anchorY = y == 0.5 ? o.midY : y == 0 ? o.maxY : o.minY
-                        let maxX = x == 0.5 ? 2 * min(anchorX, 1-anchorX) : x == 0 ? anchorX : 1-anchorX
-                        let maxY = y == 0.5 ? 2 * min(anchorY, 1-anchorY) : y == 0 ? anchorY : 1-anchorY
-                        let side = min(maxX, maxY, max(minimum, o.width + delta))
-                        rect = CGRect(x: x == 0.5 ? anchorX-side/2 : x == 0 ? anchorX-side : anchorX,
-                                      y: y == 0.5 ? anchorY-side/2 : y == 0 ? anchorY-side : anchorY, width: side, height: side)
-                    }.onEnded { _ in origin = nil })
-                    .onHover { inside in
-                        if inside { (x == 0.5 ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).set() }
-                        else { NSCursor.arrow.set() }
-                    }
+                    .gesture(resize(x: x, y: y, in: s))
                     .accessibilityLabel(Text("Maniglia ritaglio"))
             }
         }
+    }
+
+    private func resize(x: CGFloat, y: CGFloat, in s: CGSize) -> some Gesture {
+        DragGesture().onChanged { v in
+            if origin == nil { origin = rect }
+            guard let o = origin else { return }
+            let dx = v.translation.width / s.width, dy = v.translation.height / s.height
+            let delta = x == 0.5 ? (y == 0 ? -dy : dy) : y == 0.5 ? (x == 0 ? -dx : dx) : abs(dx) > abs(dy) ? (x == 0 ? -dx : dx) : (y == 0 ? -dy : dy)
+            let anchorX = x == 0.5 ? o.midX : x == 0 ? o.maxX : o.minX
+            let anchorY = y == 0.5 ? o.midY : y == 0 ? o.maxY : o.minY
+            let maxX = x == 0.5 ? 2 * min(anchorX, 1-anchorX) : x == 0 ? anchorX : 1-anchorX
+            let maxY = y == 0.5 ? 2 * min(anchorY, 1-anchorY) : y == 0 ? anchorY : 1-anchorY
+            let side = min(maxX, maxY, max(minimum, o.width + delta))
+            rect = CGRect(x: x == 0.5 ? anchorX-side/2 : x == 0 ? anchorX-side : anchorX,
+                          y: y == 0.5 ? anchorY-side/2 : y == 0 ? anchorY-side : anchorY, width: side, height: side)
+        }.onEnded { _ in origin = nil }
     }
 }
