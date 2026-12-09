@@ -55,7 +55,6 @@ struct ProjectOpener {
     /// tutte le foto ricevute insieme.
     func open(_ urls: [URL], photosInto target: EditorModel?) {
         let (projects, photos) = OpenRouting.split(urls)
-        let target = target
         projects.forEach(openProject)
         guard !photos.isEmpty else { return }
         (target ?? newProject())?.open(photos)

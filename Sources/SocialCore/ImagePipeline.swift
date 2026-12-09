@@ -36,8 +36,9 @@ public final class ImageDocument {
     /// Lato lungo del proxy: con i preset attuali resta sufficiente fino a circa 1,8× di zoom.
     static let proxyMaxSide = 3072
     private static let proxyContext = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
-    /// `true` se l'anteprima può usare il proxy.
-    public var hasProxy: Bool { proxy != nil }
+    /// `true` se l'anteprima può usare il proxy. Interno: lo legge solo `PreviewProxyTests`, che
+    /// verifica quando il proxy si costruisce.
+    var hasProxy: Bool { proxy != nil }
 
     /// With `preparesForEditing` false the RAW is not developed and no proxy is built:
     /// enough for a single small render such as a thumbnail.

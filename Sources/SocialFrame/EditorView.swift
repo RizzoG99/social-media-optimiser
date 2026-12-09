@@ -57,7 +57,7 @@ struct EditorView: View {
                 }
             }
             .inspector(isPresented: $viewState.inspectorVisible) {
-                EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool,
+                EditorInspector(model: model, tools: tools, tool: viewState.tool,
                                 locked: viewState.showsOriginal)
                     .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
             }
@@ -780,7 +780,6 @@ private struct CropOverlayHost: View {
 struct EditorInspector: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: EditorModel
-    let viewState: EditorViewState
     @ObservedObject var tools: EditorToolState
     let tool: EditorTool
     /// Mostra originale (#15): le modifiche sono sospese finché si vede l'originale.
@@ -789,9 +788,8 @@ struct EditorInspector: View {
     @State private var showSourceDetails = false
     @State private var showExportDetails = false
 
-    init(model: EditorModel, viewState: EditorViewState, tools: EditorToolState, tool: EditorTool, locked: Bool = false) {
+    init(model: EditorModel, tools: EditorToolState, tool: EditorTool, locked: Bool = false) {
         self.model = model
-        self.viewState = viewState
         _tools = ObservedObject(wrappedValue: tools)
         self.tool = tool
         self.locked = locked

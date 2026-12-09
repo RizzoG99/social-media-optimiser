@@ -71,6 +71,7 @@ final class AutoLevelModelTests: XCTestCase {
         XCTAssertEqual(model.edit, before)
         XCTAssertFalse(model.canUndo)
         model.gridStyle = .none
-        XCTAssertFalse(model.showGrid)
+        XCTAssertEqual(model.edit, before)
+        XCTAssertFalse(model.canUndo)
     }
 }

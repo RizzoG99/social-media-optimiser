@@ -70,7 +70,7 @@ final class ProjectBenchmarkTests: XCTestCase {
         var read: FileWrapper!
         let fileWrapper = try milliseconds { read = try FileWrapper(url: url, options: .immediate) }
         let json = read.fileWrappers![ProjectFile.descriptionName]!.regularFileContents!
-        let decodeJSON = try milliseconds { _ = try ProjectFile.decode(json).snapshot(projectURL: url) }
+        let decodeJSON = try milliseconds { _ = try ProjectFile.decode(json).contents(projectURL: url) }
         var contents: ProjectContents!
         let decodeAll = try milliseconds { contents = try ProjectPackage.contents(of: read, projectURL: url) }
 

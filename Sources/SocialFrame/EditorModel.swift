@@ -60,7 +60,6 @@ final class EditorModel: ObservableObject {
     @Published var showExportConflicts = false
     @Published private(set) var pendingExportAll: PendingExportAll?
     @Published private(set) var documentGeneration = 0
-    var showGrid: Bool { gridStyle != .none }
     @Published private(set) var isAutoLeveling = false
     @Published private(set) var autoLevelMessage: String?
     private let estimateLevel: (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion?
@@ -542,17 +541,17 @@ final class EditorModel: ObservableObject {
         guard !urls.isEmpty, !isCopying else { return }
         cancelPendingImport()
         pendingCopy = copy && offersCopy(urls)
-        proceedImport(urls, mode: .append)
+        proceedImport(urls)
     }
 
-    /// Ultimo passo prima dell'import: con la spunta chiede la cartella e copia.
-    private func proceedImport(_ urls: [URL], mode: ImportMode) {
-        guard pendingCopy else { startImport(urls, mode: mode); return }
+    /// Ultimo passo prima dell'import in questo progetto: con la spunta chiede la cartella e copia.
+    private func proceedImport(_ urls: [URL]) {
+        guard pendingCopy else { startImport(urls); return }
         pendingCopy = false
         let initial = initialCopyFolder
         let completion: (URL?) -> Void = { [weak self] folder in
             guard let self else { return }
-            if let folder { self.copyImport(urls, to: folder, mode: mode) } else { self.cancelPendingImport() }
+            if let folder { self.copyImport(urls, to: folder) } else { self.cancelPendingImport() }
         }
         if let copyFolderPicker {
             copyFolderPicker(initial, completion)
@@ -602,10 +601,11 @@ final class EditorModel: ObservableObject {
     }
 
     /// Copia nella cartella i file che stanno su un disco esterno o rimovibile, poi importa le
-    /// copie (e gli altri file dalla loro posizione) con il modo scelto. Mai sovrascritture; i
-    /// file identici già presenti si riusano. Fuori dal MainActor, interrompibile tra un file e
+    /// copie (e gli altri file dalla loro posizione) in questo progetto: con Nuovo progetto la
+    /// copia avviene nel progetto nuovo (`importIntoNewProject`). Mai sovrascritture; i file
+    /// identici già presenti si riusano. Fuori dal MainActor, interrompibile tra un file e
     /// l'altro: le copie complete entrano comunque nel set.
-    func copyImport(_ urls: [URL], to folder: URL, mode: ImportMode) {
+    func copyImport(_ urls: [URL], to folder: URL) {
         guard !isCopying else { return }
         importTask?.cancel()
         pendingImportURLs = []
@@ -694,7 +694,7 @@ final class EditorModel: ObservableObject {
                         + failures.map { $0.name + ": " + $0.message }.joined(separator: "\n")))
                 return
             }
-            startImport(imported, mode: mode, earlierFailures: failures, note: note)
+            startImport(imported, earlierFailures: failures, note: note)
         }
     }
 
@@ -717,13 +717,14 @@ final class EditorModel: ObservableObject {
     struct PendingExportAll {
         let folder: URL
         let conflictCount: Int
-        let afterSuccess: (() -> Void)?
     }
     @Published private var undoStack: [Snapshot] = []
     @Published private var redoStack: [Snapshot] = []
     @Published private var preservedSnapshot: Snapshot?
     @Published private var exportedSnapshot: Snapshot?
-    /// La foto aperta ha modifiche non esportate (badge della pellicola, conferma di rimozione).
+    /// La foto aperta ha modifiche non esportate né importate. Badge e conferma di Rimuovi passano
+    /// da `photoStatus(of:)`; questa forma breve resta per i test di import ed export
+    /// (`UXRegressionTests`), che controllano lo stesso `preservedSnapshot`.
     var hasUnexportedChanges: Bool {
         document != nil && Snapshot(edit: edit, preset: preset) != preservedSnapshot
     }
@@ -785,7 +786,7 @@ final class EditorModel: ObservableObject {
         }
         pendingCopy = false
         if items.isEmpty {
-            startImport(urls, mode: .append)
+            startImport(urls)
         } else {
             pendingImportURLs = urls
             showImportChoice = true
@@ -796,7 +797,7 @@ final class EditorModel: ObservableObject {
         let urls = pendingImportURLs
         guard !urls.isEmpty else { return }
         showImportChoice = false
-        proceedImport(urls, mode: .append)
+        proceedImport(urls)
     }
 
     /// Nuovo progetto (ADR-022): le foto scelte vanno in un progetto nuovo, con la spunta di copia
@@ -817,11 +818,9 @@ final class EditorModel: ObservableObject {
     }
 
     /// Decodifica i file uno alla volta fuori dal MainActor: aggiunge al progetto quelli
-    /// leggibili con la loro miniatura e attiva il primo. Con `.newProject` (dopo una copia
-    /// richiesta dal progetto di partenza) le foto vanno al nuovo progetto tramite `onNewProject`.
-    private func startImport(_ urls: [URL], mode: ImportMode,
+    /// leggibili con la loro miniatura e attiva il primo.
+    private func startImport(_ urls: [URL],
                              earlierFailures: [(name: String, message: String)] = [], note: String? = nil) {
-        guard mode == .append else { onNewProject?(urls, false); return }
         importTask?.cancel()
         pendingImportURLs = []
         showImportChoice = false
@@ -1595,7 +1594,7 @@ final class EditorModel: ObservableObject {
         showExportPanel()
     }
 
-    private func showExportPanel(afterSuccess: (() -> Void)? = nil) {
+    private func showExportPanel() {
         guard document != nil, !isExporting, !isLoading else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = png ? [.png] : [.jpeg]
@@ -1603,11 +1602,11 @@ final class EditorModel: ObservableObject {
         panel.nameFieldStringValue = "\(name)-\(preset.id).\(png ? "png" : "jpg")"
         panel.prompt = L10n.text("Esporta")
         present(panel) { [weak self] response in
-            if response == .OK, let url = panel.url { self?.export(to: url, afterSuccess: afterSuccess) }
+            if response == .OK, let url = panel.url { self?.export(to: url) }
         }
     }
 
-    func export(to url: URL, afterSuccess: (() -> Void)? = nil) {
+    func export(to url: URL) {
         guard let document, !isExporting, !isLoading else { return }
         if protectedOriginals.contains(ExportPlan.fileKey(url)) {
             errorMessage = L10n.text("Scegli un nome diverso: l’originale deve restare intatto.")
@@ -1624,18 +1623,13 @@ final class EditorModel: ObservableObject {
                 }.value
                 // Dopo Ripristina il file esportato resta valido, ma lo stato di prima non si
                 // assegna al progetto ripristinato e non lo segna come modificato.
-                let current = generation == restoreGeneration
-                if current, let itemID {
+                // Con un documento caricato la foto attiva è sempre selezionata.
+                if generation == restoreGeneration, let itemID {
                     markExported(itemID, Snapshot(edit: edit, preset: preset))
-                } else if current, self.document === document {
-                    preservedSnapshot = Snapshot(edit: edit, preset: preset)
-                    exportedSnapshot = preservedSnapshot
-                    persistentStateDidChange()
                 }
                 status = L10n.format("Esportato %@ · %@", url.lastPathComponent, preset.sizeDescription)
                 announce(status)
                 isExporting = false
-                afterSuccess?()
             } catch { errorMessage = error.localizedDescription }
             isExporting = false
         }
@@ -1677,7 +1671,7 @@ final class EditorModel: ObservableObject {
 
     func exportAll() { chooseExportFolder() }
 
-    private func chooseExportFolder(afterSuccess: (() -> Void)? = nil) {
+    private func chooseExportFolder() {
         guard canExportAll else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1690,7 +1684,7 @@ final class EditorModel: ObservableObject {
         if plan.skipped > 0 { panel.message += " " + L10n.format("%d foto “Non mi piace” saltate.", plan.skipped) }
         if plan.unavailable > 0 { panel.message += " " + L10n.format("%d foto non disponibili saltate.", plan.unavailable) }
         present(panel) { [weak self] response in
-            if response == .OK, let url = panel.url { self?.exportAll(to: url, afterSuccess: afterSuccess) }
+            if response == .OK, let url = panel.url { self?.exportAll(to: url) }
         }
     }
 
@@ -1709,14 +1703,14 @@ final class EditorModel: ObservableObject {
 
     /// Esporta tutte le foto nella cartella. Senza `resolution`, se esistono già file
     /// con gli stessi nomi chiede una sola volta se sostituirli o mantenerli entrambi.
-    func exportAll(to folder: URL, resolution: ExportConflictResolution? = nil, afterSuccess: (() -> Void)? = nil) {
+    func exportAll(to folder: URL, resolution: ExportConflictResolution? = nil) {
         guard canExportAll else { return }
         let fileExists = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }
         if resolution == nil {
             let conflicts = ExportPlan.conflictCount(for: exportRequests, in: folder, fileExtension: exportExtension,
                                                      protected: protectedOriginals, fileExists: fileExists)
             if conflicts > 0 {
-                pendingExportAll = PendingExportAll(folder: folder, conflictCount: conflicts, afterSuccess: afterSuccess)
+                pendingExportAll = PendingExportAll(folder: folder, conflictCount: conflicts)
                 showExportConflicts = true
                 return
             }
@@ -1780,9 +1774,7 @@ final class EditorModel: ObservableObject {
             if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
             if unavailable > 0 { status += " · " + L10n.format("%d foto non disponibili saltate.", unavailable) }
             announce(status)
-            if failures.isEmpty {
-                afterSuccess?()
-            } else {
+            if !failures.isEmpty {
                 errorMessage = L10n.format("%d foto non esportate:", failures.count) + "\n" + failures.joined(separator: "\n")
             }
         }
@@ -1792,7 +1784,7 @@ final class EditorModel: ObservableObject {
         showExportConflicts = false
         guard let pending = pendingExportAll else { return }
         pendingExportAll = nil
-        exportAll(to: pending.folder, resolution: resolution, afterSuccess: pending.afterSuccess)
+        exportAll(to: pending.folder, resolution: resolution)
     }
 
     func cancelExportAll() {

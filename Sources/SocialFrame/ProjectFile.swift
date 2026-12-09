@@ -703,11 +703,9 @@ extension ProjectFile {
         }
     }
 
-    /// Fotografia da restituire al model. Le foto senza alcun percorso si scartano; un id
-    /// ripetuto ne riceve uno nuovo; la foto attiva assente diventa la prima.
-    func snapshot(projectURL: URL?) -> ProjectSnapshot { contents(projectURL: projectURL).snapshot }
-
-    /// Fotografia e percorsi salvati di ogni foto, per id (dopo il rinnovo degli id ripetuti).
+    /// Fotografia da restituire al model e percorsi salvati di ogni foto, per id (dopo il rinnovo
+    /// degli id ripetuti). Le foto senza alcun percorso si scartano; un id ripetuto ne riceve uno
+    /// nuovo; la foto attiva assente diventa la prima.
     func contents(projectURL: URL?) -> (snapshot: ProjectSnapshot, locations: [UUID: PhotoLocations]) {
         var seen = Set<UUID>()
         var locations: [UUID: PhotoLocations] = [:]
