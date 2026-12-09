@@ -1,5 +1,15 @@
 # Verifica della versione 0.1
 
+## Collaudo nell'app reale dopo l'audit — 9 dicembre 2026
+
+Copia di prova di `build-app.sh` con identificatore distinto (`it.socialframe.collaudo`), interfaccia in inglese, due JPEG 3000 px ricavati dagli sfondi di sistema; controllo del computer (accessibilità e tastiera reale), non XCUITest. Copia, preferenze e campioni cancellati dopo la prova.
+
+- **Confermato a schermo:** con l'inspector nascosto, in Ritaglia, Invio applica il ritaglio ed Esc lo annulla; Modifica › Annulla toglie il ritaglio in un passo. Con il canvas a fuoco ⇧↓ riduce la selezione attorno al centro senza spostarla. Anello di focus visibile attorno alla foto dopo un clic sul canvas. Menu Immagine: Applica/Annulla ritaglio, Cambia sorgente ed Elimina timbri disattivati fuori contesto; Strumento clone dal menu passa a Strumenti con il clone acceso; dopo un timbro, Elimina timbri dal menu lo toglie. Rimuovi dal progetto mostra ⌫. Guide della destinazione disattivata per un formato senza guide. Il pannello di Importa foto… ha il pulsante "Import".
+- **Difetto trovato e corretto:** la voce Elimina timbri compariva in italiano nell'interfaccia inglese (mancava la chiave senza conteggio); aggiunta in it/en.
+- **Da decidere:** ⌫ con il canvas a fuoco ha tolto la foto dal progetto senza conferma (foto senza modifiche da esportare), come annunciato per H-09.
+- **Osservato:** in Ritaglia con l'inspector aperto, Invio nel campo Livella conferma il valore (un passo di Annulla) e chiude anche il ritaglio senza applicare la selezione disegnata. Il pulsante Applica era già il predefinito prima dell'audit: da approfondire.
+- **Non provato:** ⌘. ed Esc durante una copia da volume esterno, trascinamento di file sulla finestra, foto non disponibile (pizzico e cursore), Mostra/Nascondi pellicola senza progetto (il foglio di chiusura del progetto senza titolo non si poteva comandare), Tab tra i controlli, VoiceOver, Aumenta contrasto, due schermi di densità diversa, trackpad.
+
 ## Audit del codice: codice morto, data dei preset, test e limiti — 9 dicembre 2026
 
 Pulizia senza cambi di comportamento né di formato del progetto (rilievi C-08, C-17…C-28): tolti `afterSuccess`, il parametro `mode` dell'import, il ramo irraggiungibile dell'export singolo, `Codable` su `FileOrigin`, `showGrid`, `EditorInspector.viewState`, `ProjectFile.snapshot(projectURL:)` e 21 chiavi di localizzazione mai lette (18 di SocialCore, `"×"`, `"Y"`, `"SocialFrame"` della UI, tutte con valore uguale alla chiave); `hasProxy` ora interno. La data di verifica dei preset è un giorno di calendario formattato nella lingua dell'utente ("November 12, 2026", "12 novembre 2026"; test). Attese e PNG di prova in `Tests/SocialFrameTests/TestSupport.swift`, con tempi uguali o più lunghi; limiti in `EditState.zoomRange`/`straightenRange`, `ImageDocument.maxFileBytes`/`maxSide`/`maxPixels`, `ImageRenderer.maxOutputSide`/`maxOutputPixels`. `swift test --enable-code-coverage`: **280 test, 0 errori** (247 SocialFrame di cui 2 saltati; 33 SocialCore). `./scripts/build-app.sh` riuscito. App reale non avviata: la data nell'inspector non è stata vista a schermo.
