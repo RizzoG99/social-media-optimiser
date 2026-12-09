@@ -18,7 +18,7 @@ final class ShowOriginalTests: XCTestCase {
         context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
         context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
         context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        let url = temporaryPNGURL()
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(destination, context.makeImage()!, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
@@ -26,13 +26,6 @@ final class ShowOriginalTests: XCTestCase {
         return url
     }
 
-    private func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(5)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("Condizione non raggiunta in tempo") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func loaded(_ urls: [URL]) async throws -> EditorModel {
         let model = EditorModel()

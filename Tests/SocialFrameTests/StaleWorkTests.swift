@@ -72,24 +72,7 @@ final class StaleWorkTests: XCTestCase {
 
     @discardableResult
     private func sample(_ name: String, in directory: URL? = nil) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        let url = (directory ?? card.appendingPathComponent("DCIM")).appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
-    }
-
-    private func settled(_ model: EditorModel) async throws {
-        try await waitUntil { !model.isCopying && !model.isLoading && !model.isImporting && !model.isExporting }
+        try writeTestPNG(to: (directory ?? card.appendingPathComponent("DCIM")).appendingPathComponent(name))
     }
 
     /// Aspetta che la copia non avanzi più: il file in corso finisce comunque.

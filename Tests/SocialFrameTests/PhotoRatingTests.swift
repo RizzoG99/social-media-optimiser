@@ -19,20 +19,7 @@ final class PhotoRatingTests: XCTestCase {
     }
 
     private func sample(_ name: String) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        let url = folder.appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func settled(_ model: EditorModel) async throws {
-        for _ in 0..<500 {
-            if !model.isLoading && !model.isImporting && !model.isExporting { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
+        try writeTestPNG(to: folder.appendingPathComponent(name))
     }
 
     private func loadedSet(_ names: [String]) async throws -> (EditorModel, [URL]) {

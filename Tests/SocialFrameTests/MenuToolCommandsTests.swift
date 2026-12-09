@@ -14,12 +14,7 @@ import SocialCore
 @MainActor
 final class MenuToolCommandsTests: XCTestCase {
     private func imageFile(width: Int = 600, height: Int = 400) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                      bytesPerRow: 0, bitsPerPixel: 0)!
-        memset(bitmap.bitmapData!, 120, bitmap.bytesPerRow * height)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        let url = try writeTestPNG(to: temporaryPNGURL(), width: width, height: height, gray: 120)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

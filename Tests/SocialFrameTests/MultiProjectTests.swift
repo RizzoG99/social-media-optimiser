@@ -33,27 +33,13 @@ final class MultiProjectTests: XCTestCase {
 
     @discardableResult
     private func sample(_ name: String, width: Int = 40, in directory: URL? = nil) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 30,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let directory = directory ?? folder!
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
+        return try writeTestPNG(to: directory.appendingPathComponent(name), width: width)
     }
 
     private func settled(_ model: EditorModel) async throws {
-        try await waitUntil { !model.isLoading && !model.isImporting && !model.isExporting }
-        try await Task.sleep(for: .milliseconds(50))
+        try await SocialFrameTests.settled(model, extraWait: .milliseconds(50))
     }
 
     private func document() -> SocialFrameProject {
