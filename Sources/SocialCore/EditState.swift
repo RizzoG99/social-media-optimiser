@@ -35,4 +35,10 @@ public struct EditState: Equatable, Sendable {
         self.straightenDegrees = straightenDegrees; self.quarterTurns = quarterTurns
         self.cloneStrokes = cloneStrokes
     }
+
+    /// Rotazione antioraria totale in radianti: quarti di giro più raddrizzamento.
+    /// Unica formula usata da `render`, `panned`, `cropContext` e `selection`.
+    var rotationRadians: Double {
+        (Double(quarterTurns % 4) * 90 + straightenDegrees.truncatingRemainder(dividingBy: 360)) * .pi / 180
+    }
 }

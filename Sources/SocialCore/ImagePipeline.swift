@@ -43,11 +43,18 @@ public final class ImageDocument {
     /// enough for a single small render such as a thumbnail.
     public convenience init(url: URL, preparesForEditing: Bool = true) throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .volumeIsInternalKey, .volumeIsRemovableKey, .volumeIsEjectableKey])
-        guard let size = values.fileSize, size <= 512_000_000 else { throw SocialCoreError.tooLarge }
+        // Senza dimensione nota (alcuni volumi di rete) il controllo spetta a `data.count`, dopo la lettura.
+        guard !Self.exceedsFileLimit(size: values.fileSize) else { throw SocialCoreError.tooLarge }
         let options = Self.readingOptions(isInternal: values.volumeIsInternal, isRemovable: values.volumeIsRemovable,
                                           isEjectable: values.volumeIsEjectable)
         let data = try Data(contentsOf: url, options: options)
         try self.init(data: data, sourceURL: url, preparesForEditing: preparesForEditing)
+    }
+
+    /// `true` solo se la dimensione è nota e supera il limite: una dimensione assente non è un errore.
+    static func exceedsFileLimit(size: Int?) -> Bool {
+        guard let size else { return false }
+        return size > 512_000_000
     }
 
     /// Opzioni di lettura dell'originale (ADR-020). JPEG, PNG e HEIC si decodificano in modo
@@ -145,7 +152,7 @@ public final class ImageRenderer {
         let sw = Double(document.pixelWidth), sh = Double(document.pixelHeight)
         // Calculate against the exact preset aspect; preview rounding is a final resize.
         let ow = Double(preset.width), oh = Double(preset.height)
-        let angle = (Double(edit.quarterTurns % 4) * 90 + edit.straightenDegrees.truncatingRemainder(dividingBy: 360)) * .pi / 180
+        let angle = edit.rotationRadians
         let c = cos(angle), s = sin(angle)
         let halfW = (abs(c) * ow + abs(s) * oh) / 2
         let halfH = (abs(s) * ow + abs(c) * oh) / 2
@@ -229,7 +236,7 @@ public final class ImageRenderer {
               edit.zoom.isFinite, (1...1000).contains(edit.zoom), edit.straightenDegrees.isFinite else { throw SocialCoreError.invalidEdit }
         let ow = Double(preset.width), oh = Double(preset.height)
         let sw = Double(document.pixelWidth), sh = Double(document.pixelHeight)
-        let angle = (Double(edit.quarterTurns % 4) * 90 + edit.straightenDegrees.truncatingRemainder(dividingBy: 360)) * .pi / 180
+        let angle = edit.rotationRadians
         let c = cos(angle), s = sin(angle)
         let hw = (abs(c) * ow + abs(s) * oh) / 2, hh = (abs(s) * ow + abs(c) * oh) / 2
         let scale = max(2 * hw / sw, 2 * hh / sh) * edit.zoom
@@ -246,7 +253,7 @@ public final class ImageRenderer {
         let current = try panned(document: document, preset: preset, edit: edit, translationX: 0, translationY: 0)
         let sw = Double(document.pixelWidth), sh = Double(document.pixelHeight)
         let ow = Double(preset.width), oh = Double(preset.height)
-        let angle = (Double(current.quarterTurns % 4) * 90 + current.straightenDegrees.truncatingRemainder(dividingBy: 360)) * .pi / 180
+        let angle = current.rotationRadians
         let c = cos(angle), s = sin(angle)
         let fill = max((abs(c) * ow + abs(s) * oh) / sw, (abs(s) * ow + abs(c) * oh) / sh)
         // Per ogni zoom, dal più ampio: prima la vista centrata e limitata (come in origine);
@@ -291,7 +298,7 @@ public final class ImageRenderer {
     public func selection(document: ImageDocument, preset: Preset, of target: EditState, in base: EditState) -> CGRect {
         let sw = Double(document.pixelWidth), sh = Double(document.pixelHeight)
         let ow = Double(preset.width), oh = Double(preset.height)
-        let angle = (Double(base.quarterTurns % 4) * 90 + base.straightenDegrees.truncatingRemainder(dividingBy: 360)) * .pi / 180
+        let angle = base.rotationRadians
         let c = cos(angle), s = sin(angle)
         let fill = max((abs(c) * ow + abs(s) * oh) / sw, (abs(s) * ow + abs(c) * oh) / sh)
         let dx = (target.panX - base.panX) * sw, dy = (target.panY - base.panY) * sh
@@ -315,6 +322,17 @@ public final class ImageRenderer {
             translationY: (0.5 - rect.midY) / rect.height)
     }
 
+    /// `render` produce RGBA8 già appiattito su bianco (alpha sempre 255): per il file si toglie il
+    /// canale, così il PNG esce RGB opaco in sRGB e non RGBA. Stessi valori di colore.
+    private func opaque(_ image: CGImage) throws -> CGImage {
+        guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: colorSpace,
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw SocialCoreError.exportFailed }
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let result = bitmap.makeImage() else { throw SocialCoreError.exportFailed }
+        return result
+    }
+
     /// Encodes a rendered image to a new URL. An imported file cannot be overwritten.
     public func export(document: ImageDocument, preset: Preset, edit: EditState,
                        format: ExportFormat, to url: URL) throws {
@@ -333,7 +351,7 @@ public final class ImageRenderer {
             type = UTType.jpeg.identifier as CFString
             options[kCGImageDestinationLossyCompressionQuality] = quality
         }
-        let image = try render(document: document, preset: preset, edit: edit)
+        let image = try opaque(try render(document: document, preset: preset, edit: edit))
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, type, 1, nil) else { throw SocialCoreError.exportFailed }
         CGImageDestinationAddImage(destination, image, options as CFDictionary)

@@ -66,6 +66,22 @@
 			<string>Esporta %d foto, ciascuna con il proprio formato social.</string>
 		</dict>
 	</dict>
+	<key>Esportate %d foto su %d in %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@ su %2$d in %3$@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Esportata %d foto</string>
+			<key>other</key>
+			<string>Esportate %d foto</string>
+		</dict>
+	</dict>
 	<key>%d foto “Non mi piace” saltate.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
