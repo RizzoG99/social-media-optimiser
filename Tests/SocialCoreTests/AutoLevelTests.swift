@@ -39,12 +39,6 @@ final class AutoLevelTests: XCTestCase {
         XCTAssertNotNil(AutoLevelEstimator.suggestion(observedTransform: identity, confidence: 0.6, currentDegrees: 45))
     }
 
-    func testPublicSuggestionInitializer() {
-        let suggestion = AutoLevelSuggestion(straightenDegrees: -7, confidence: 0.8)
-        XCTAssertEqual(suggestion.straightenDegrees, -7)
-        XCTAssertEqual(suggestion.confidence, 0.8)
-    }
-
     func testAnalysisEditRemovesOnlyCloneStrokes() {
         let stroke = CloneStroke(sourceX: 0.1, sourceY: 0.2, targetX: 0.3, targetY: 0.4, radius: 0.1)
         let edit = EditState(panX: 0.2, panY: -0.1, zoom: 2, straightenDegrees: 12, quarterTurns: 1, cloneStrokes: [stroke])

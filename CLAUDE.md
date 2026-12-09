@@ -17,7 +17,7 @@ xcodebuild -project SocialFrame.xcodeproj -scheme SocialFrame -configuration Rel
 ./scripts/release.sh 0.2.0                 # DMG universale firmato Developer ID e notarizzato (docs/rilascio.md)
 swift test list                            # identificatori dei test
 swift test --filter HorizonScenarioTests   # una classe
-swift test --filter SocialFrameTests.EditorModelTests/testCropUndoRedoAndNewEditInvalidatesRedo  # un metodo
+swift test --filter SocialFrameTests.EditorModelTests/testUndoRedoAndNewEditInvalidatesRedo  # un metodo
 ```
 
 - `SOCIALFRAME_FIXTURE_OUTPUT=<dir> swift test --filter HorizonScenarioTests` scrive campioni prima/dopo dell'autolivellamento in una cartella a scelta, senza toccare quelli versionati in `output/fixtures/`.
