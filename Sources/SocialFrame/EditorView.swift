@@ -829,7 +829,7 @@ struct EditorInspector: View {
     }
 
     private var straightenAdjustment: some View {
-        PrecisionAdjustment(title: L10n.text("Livella"), value: state.straighten, range: -45...45, step: 0.1, initial: 0, digits: 1, unit: "°",
+        PrecisionAdjustment(title: L10n.text("Livella"), value: state.straighten, range: EditState.straightenRange, step: 0.1, initial: 0, digits: 1, unit: "°",
                             update: model.setStraighten, begin: model.beginInteraction, end: model.endInteraction)
     }
 
@@ -846,7 +846,7 @@ struct EditorInspector: View {
 
     private var compositionSection: some View {
         Section(L10n.text("Inquadratura")) {
-            PrecisionAdjustment(title: L10n.text("Zoom"), value: state.zoom, range: 1...8, step: 0.01, initial: 1, digits: 0, unit: "×",
+            PrecisionAdjustment(title: L10n.text("Zoom"), value: state.zoom, range: EditState.zoomRange, step: 0.01, initial: 1, digits: 0, unit: "×",
                                 update: model.setZoom, begin: model.beginInteraction, end: model.endInteraction)
             straightenAdjustment
             autoLevelControls

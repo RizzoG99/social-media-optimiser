@@ -40,7 +40,7 @@ public struct AutoLevelEstimator {
             let corrected = try renderer.render(document: document, preset: preset, edit: current, maxPixelSize: 1024)
             if let residual = HorizonRefinement.residualDegrees(in: corrected) {
                 let refined = current.straightenDegrees + residual
-                if (-45...45).contains(refined) {
+                if EditState.straightenRange.contains(refined) {
                     return AutoLevelSuggestion(straightenDegrees: refined, confidence: latest.confidence)
                 }
             }
@@ -63,13 +63,13 @@ public struct AutoLevelEstimator {
         let c = Double(observedTransform.c), d = Double(observedTransform.d)
         guard [a, b, c, d, Double(observedTransform.tx), Double(observedTransform.ty), confidence, currentDegrees]
             .allSatisfy(\.isFinite), (0.6...1).contains(confidence),
-              (-45...45).contains(currentDegrees) else { return nil }
+              EditState.straightenRange.contains(currentDegrees) else { return nil }
         // A rotation must be nondegenerate and orientation preserving.
         guard hypot(a, b) > 1e-9, hypot(c, d) > 1e-9, a * d - b * c > 1e-9 else { return nil }
         let imageSpace = CGAffineTransform(a: a, b: -b, c: -c, d: d, tx: 0, ty: 0)
         let correction = imageSpace.inverted()
         let degrees = currentDegrees + atan2(Double(correction.b), Double(correction.a)) * 180 / .pi
-        guard degrees.isFinite, (-45...45).contains(degrees) else { return nil }
+        guard degrees.isFinite, EditState.straightenRange.contains(degrees) else { return nil }
         return AutoLevelSuggestion(straightenDegrees: degrees, confidence: confidence)
     }
 }

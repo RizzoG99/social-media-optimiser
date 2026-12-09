@@ -485,8 +485,8 @@ extension EditRecord {
     /// Valori fuori dai limiti dell'editor riportati nei limiti; nitidezza sconosciuta → nessuna.
     var editState: EditState {
         var edit = EditState(panX: panX.isFinite ? panX : 0, panY: panY.isFinite ? panY : 0,
-                             zoom: zoom.isFinite ? min(8, max(1, zoom)) : 1,
-                             straightenDegrees: straightenDegrees.isFinite ? min(45, max(-45, straightenDegrees)) : 0,
+                             zoom: zoom.isFinite ? EditState.zoomRange.clamping(zoom) : 1,
+                             straightenDegrees: straightenDegrees.isFinite ? EditState.straightenRange.clamping(straightenDegrees) : 0,
                              quarterTurns: ((quarterTurns % 4) + 4) % 4,
                              cloneStrokes: cloneStrokes.map {
                                  CloneStroke(sourceX: $0.sourceX, sourceY: $0.sourceY, targetX: $0.targetX, targetY: $0.targetY, radius: $0.radius)

@@ -23,6 +23,12 @@ public enum SocialCoreError: Error, Equatable, LocalizedError {
 /// An immutable, decoded original. EXIF orientation is applied once on import.
 /// Imports are limited to 512 MB and 120 megapixels (and 32,768 pixels per side).
 public final class ImageDocument {
+    /// Peso massimo dell'originale (F-01): oltre non si legge né si copia all'import.
+    public static let maxFileBytes = 512_000_000
+    /// Lato massimo dell'originale in pixel.
+    static let maxSide = 32768
+    /// Pixel massimi dell'originale decodificato.
+    static let maxPixels = 120_000_000
     let image: CIImage
     /// Copia ridotta per l'anteprima, riportata all'estensione dell'originale: stessa geometria,
     /// solo meno pixel. `nil` quando l'originale non supera già il lato del proxy (ADR-015).
@@ -55,7 +61,7 @@ public final class ImageDocument {
     /// `true` solo se la dimensione è nota e supera il limite: una dimensione assente non è un errore.
     static func exceedsFileLimit(size: Int?) -> Bool {
         guard let size else { return false }
-        return size > 512_000_000
+        return size > maxFileBytes
     }
 
     /// Opzioni di lettura dell'originale (ADR-020). JPEG, PNG e HEIC si decodificano in modo
@@ -72,14 +78,14 @@ public final class ImageDocument {
     }
 
     private init(data: Data, sourceURL: URL?, preparesForEditing: Bool) throws {
-        guard data.count <= 512_000_000 else { throw SocialCoreError.tooLarge }
+        guard data.count <= Self.maxFileBytes else { throw SocialCoreError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
               width > 0, height > 0 else { throw SocialCoreError.invalidImage }
-        guard width <= 32768, height <= 32768 else { throw SocialCoreError.sideTooLong }
-        guard width <= 120_000_000 / height else { throw SocialCoreError.tooLarge }
+        guard width <= Self.maxSide, height <= Self.maxSide else { throw SocialCoreError.sideTooLong }
+        guard width <= Self.maxPixels / height else { throw SocialCoreError.tooLarge }
         guard var cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw SocialCoreError.invalidImage }
         // Un RAW restituito da ImageIO viene sviluppato di nuovo a ogni rendering (circa 0,8 s
         // per 26 MP): si sviluppa una volta qui, e anteprima ed export usano gli stessi pixel.
@@ -130,6 +136,15 @@ public enum ExportFormat: Equatable, Sendable {
 /// Renders previews and exports through the same crop and color conversion.
 /// All output is flattened onto white in sRGB; outputs are limited to 40 megapixels.
 public final class ImageRenderer {
+    /// Lato massimo del risultato in pixel.
+    static let maxOutputSide = 32768
+    /// Pixel massimi del risultato.
+    static let maxOutputPixels = 40_000_000
+    /// Dimensioni del preset accettate da `render` e `panned`.
+    private static func isValidOutput(_ preset: Preset) -> Bool {
+        preset.width > 0 && preset.height > 0 && preset.width <= maxOutputSide && preset.height <= maxOutputSide
+            && preset.width <= maxOutputPixels / preset.height
+    }
     private let context: CIContext
     private let colorSpace: CGColorSpace
     public init() {
@@ -143,7 +158,7 @@ public final class ImageRenderer {
     /// frame needs; exports never pass it.
     public func render(document: ImageDocument, preset: Preset, edit: EditState,
                        maxPixelSize: Int? = nil, allowProxy: Bool = false) throws -> CGImage {
-        guard preset.width > 0, preset.height > 0, preset.width <= 32768, preset.height <= 32768, preset.width <= 40_000_000 / preset.height,
+        guard Self.isValidOutput(preset),
               maxPixelSize.map({ $0 > 0 }) ?? true else { throw SocialCoreError.invalidDimensions }
         guard edit.panX.isFinite, edit.panY.isFinite, edit.zoom.isFinite, edit.zoom >= 1,
               edit.zoom <= 1000, edit.straightenDegrees.isFinite else { throw SocialCoreError.invalidEdit }
@@ -231,8 +246,7 @@ public final class ImageRenderer {
     /// The returned pan is clamped and existing clone strokes are cleared.
     public func panned(document: ImageDocument, preset: Preset, edit: EditState,
                        translationX: Double, translationY: Double) throws -> EditState {
-        guard preset.width > 0, preset.height > 0, preset.width <= 32768, preset.height <= 32768,
-              preset.width <= 40_000_000 / preset.height else { throw SocialCoreError.invalidDimensions }
+        guard Self.isValidOutput(preset) else { throw SocialCoreError.invalidDimensions }
         guard translationX.isFinite, translationY.isFinite, edit.panX.isFinite, edit.panY.isFinite,
               edit.zoom.isFinite, (1...1000).contains(edit.zoom), edit.straightenDegrees.isFinite else { throw SocialCoreError.invalidEdit }
         let ow = Double(preset.width), oh = Double(preset.height)
@@ -317,7 +331,7 @@ public final class ImageRenderer {
               abs(rect.width - rect.height) < 0.00001 else { throw SocialCoreError.invalidEdit }
         var enlarged = edit
         enlarged.zoom = edit.zoom / rect.width
-        guard enlarged.zoom <= 8 else { throw SocialCoreError.invalidEdit }
+        guard enlarged.zoom <= EditState.zoomRange.upperBound else { throw SocialCoreError.invalidEdit }
         return try panned(document: document, preset: preset, edit: enlarged,
             translationX: (0.5 - rect.midX) / rect.width,
             translationY: (0.5 - rect.midY) / rect.height)

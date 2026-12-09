@@ -26,7 +26,7 @@ final class EditorModel: ObservableObject {
     private var cropBase: EditState?
     private var cropRevision = 0
     var minimumCropSide: CGFloat { minimumSide(for: cropBase ?? edit) }
-    private func minimumSide(for base: EditState) -> CGFloat { CGFloat(base.zoom / 8) }
+    private func minimumSide(for base: EditState) -> CGFloat { CGFloat(base.zoom / EditState.zoomRange.upperBound) }
     @Published var fullResolutionPreview = false { didSet { if oldValue != fullResolutionPreview { requestPreview() } } }
     @Published var errorMessage: String?
     @Published var status = L10n.text("Tutto sul tuo Mac. I tuoi originali restano intatti.")
@@ -635,7 +635,7 @@ final class EditorModel: ObservableObject {
                     // Oltre il limite di F-01 il file non si aprirebbe: non si copia.
                     guard case .copy(let source, _) = entry,
                           let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
-                          size > 512_000_000 else { return true }
+                          size > ImageDocument.maxFileBytes else { return true }
                     tooLarge.append(source.lastPathComponent)
                     return false
                 }
@@ -1404,7 +1404,7 @@ final class EditorModel: ObservableObject {
     func setZoom(_ value: Double, recordUndo: Bool = true) -> Bool {
         guard value.isFinite else { return false }
         var adjusted = edit
-        adjusted.zoom = min(8, max(1, value))
+        adjusted.zoom = EditState.zoomRange.clamping(value)
         return applyGeometry(adjusted, recordUndo: recordUndo)
     }
 
@@ -1412,7 +1412,7 @@ final class EditorModel: ObservableObject {
     func setStraighten(_ value: Double, recordUndo: Bool = true) -> Bool {
         guard value.isFinite else { return false }
         var adjusted = edit
-        adjusted.straightenDegrees = min(45, max(-45, value))
+        adjusted.straightenDegrees = EditState.straightenRange.clamping(value)
         return applyGeometry(adjusted, recordUndo: recordUndo)
     }
 
@@ -1467,7 +1467,7 @@ final class EditorModel: ObservableObject {
                     return
                 }
                 guard let suggestion, suggestion.straightenDegrees.isFinite,
-                      (-45...45).contains(suggestion.straightenDegrees),
+                      EditState.straightenRange.contains(suggestion.straightenDegrees),
                       suggestion.confidence.isFinite, suggestion.confidence >= 0.6 else {
                     finishAutoLevel(L10n.text("Orizzonte non riconosciuto con sufficiente affidabilità. Usa Livella."))
                     return
