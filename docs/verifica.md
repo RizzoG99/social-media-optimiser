@@ -1,5 +1,9 @@
 # Verifica della versione 0.1
 
+## Audit del codice: codice morto, data dei preset, test e limiti — 9 dicembre 2026
+
+Pulizia senza cambi di comportamento né di formato del progetto (rilievi C-08, C-17…C-28): tolti `afterSuccess`, il parametro `mode` dell'import, il ramo irraggiungibile dell'export singolo, `Codable` su `FileOrigin`, `showGrid`, `EditorInspector.viewState`, `ProjectFile.snapshot(projectURL:)` e 21 chiavi di localizzazione mai lette (18 di SocialCore, `"×"`, `"Y"`, `"SocialFrame"` della UI, tutte con valore uguale alla chiave); `hasProxy` ora interno. La data di verifica dei preset è un giorno di calendario formattato nella lingua dell'utente ("November 12, 2026", "12 novembre 2026"; test). Attese e PNG di prova in `Tests/SocialFrameTests/TestSupport.swift`, con tempi uguali o più lunghi; limiti in `EditState.zoomRange`/`straightenRange`, `ImageDocument.maxFileBytes`/`maxSide`/`maxPixels`, `ImageRenderer.maxOutputSide`/`maxOutputPixels`. `swift test --enable-code-coverage`: **280 test, 0 errori** (247 SocialFrame di cui 2 saltati; 33 SocialCore). `./scripts/build-app.sh` riuscito. App reale non avviata: la data nell'inspector non è stata vista a schermo.
+
 ## Audit HIG e accessibilità: comandi nei menu, gesti, focus e annunci — 9 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1. Correzioni lato interfaccia dei rilievi H-01, H-02, H-03/C-04, H-04, H-09, H-14, H-15, A-01…A-04, C-01 (gesto) e C-03. Prove: test del model e dello stato dei menu (`MenuToolCommandsTests`, 9 test), non XCUITest: **l'app reale non è stata avviata**. Barra dei menu, tasti, focus, VoiceOver e trascinamento restano da collaudare (elenco sotto).
