@@ -1,5 +1,18 @@
 # Verifica della versione 0.1
 
+## Audit del codice: lavoro asincrono obsoleto, model e documento — 9 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1. Correzioni lato model e documento dei rilievi C-01, C-02, C-05, C-06, C-10, C-11 e C-13 dell'audit del codice; C-15 non riguarda `Sources/SocialFrame`. Solo test del model e del documento senza finestre, non XCUITest: **nessuna prova nell'app reale**. Ogni test nuovo è stato eseguito anche sul codice di prima e falliva, tranne `testPinchOnAnAvailablePhotoIsOneUndoStepWithinLimits`, che descrive l'API del pizzico (`setZoom(_:recordUndo: false)`) per la vista.
+
+- **C-01:** `checkpoint()` controlla `canEdit` come gli altri comandi (ADR-020). Su una foto non disponibile la sequenza del pizzico non cambia la modifica, non segna il progetto e non svuota la cronologia della foto, che dopo il rimontaggio ha ancora il suo Ripristina. Il gesto in `EditorView.swift` scrive ancora `model.edit.zoom`: va portato su `setZoom(_:recordUndo: false)` (lavoro separato).
+- **C-02:** Ripristina durante una copia all'import (copia lenta iniettata): le copie fatte non entrano nel progetto ripristinato, nessun avviso, nessuna modifica segnalata; il file in corso finisce nella cartella scelta. Interrompi resta coperto da `ImportCopyModelTests`.
+- **C-05:** `SocialFrameProject.close()` chiama `EditorModel.cancelBackgroundWork()`: chiudendo durante una copia o un import non si importa più nulla nel model orfano. Un export in corso finisce.
+- **C-06:** export singolo ed Esporta tutto finiti dopo Ripristina: i file restano, ma lo stato esportato non passa al progetto ripristinato e non lo segna modificato.
+- **C-10:** un import che non aggiunge foto e finisce mentre se ne apre un'altra lascia `isLoading` vero fino all'apertura.
+- **C-11:** una scrittura sincrona in un'altra cartella (`writeSafely`, il percorso di Duplica) calcola il percorso relativo dalla propria destinazione. Limite: provato con `writeSafely` diretto; Duplica vera (scrittura nella cartella dei salvataggi automatici e riapertura con `NSDocumentController`) non si prova nei test.
+- **C-13:** smontaggio, montaggio e rinomina di una scheda con tre foto pubblicano `items` una volta per evento (prima 3, 9 e 6 volte).
+- `swift test --enable-code-coverage`: **265 test, 0 errori** (235 SocialFrame di cui 2 saltati, le misure su 500 foto; 30 SocialCore). Nuovi: `StaleWorkTests` (9) e `ProjectDocumentTests.testSynchronousWriteElsewhereComputesTheRelativePathFromItsDestination`. `./scripts/build-app.sh` riuscito.
+
 ## Release 0.2.0 pubblicata — 7 dicembre 2026
 
 DMG firmati Developer ID e notarizzati, costruiti dal commit `17e58e6` (tag `v0.2.0`, build 131) con Xcode 27.2 su macOS 27.2.1; checksum, notarizzazione e controlli di Gatekeeper in [rilascio.md](rilascio.md#release-020--7-dicembre-2026).

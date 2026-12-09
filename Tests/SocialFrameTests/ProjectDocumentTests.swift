@@ -284,6 +284,29 @@ final class ProjectDocumentTests: XCTestCase {
         XCTAssertEqual(try description(at: other).settings.gridOpacity, 0.9)
     }
 
+    /// C-11: una scrittura sincrona in un'altra cartella (Duplica, che scrive il duplicato nella
+    /// cartella dei salvataggi automatici) calcola il percorso relativo dalla propria
+    /// destinazione, non dal file del progetto di partenza: il duplicato letto da lì ritrova gli
+    /// originali anche dal percorso relativo.
+    func testSynchronousWriteElsewhereComputesTheRelativePathFromItsDestination() async throws {
+        let document = try await makeDocument()
+        document.model.open([try sample("a.png")])
+        try await settled(document.model)
+        let duplicate = folder.appendingPathComponent("Altrove/Annidata", isDirectory: true)
+            .appendingPathComponent("Duplicato.socialframe")
+        try FileManager.default.createDirectory(at: duplicate.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try document.writeSafely(to: duplicate, ofType: type, for: .autosaveElsewhereOperation)
+        let written = try description(at: duplicate)
+        XCTAssertEqual(written.photos.map(\.source.relativePath), ["../../a.png"])
+        XCTAssertEqual(written.photos.first?.source.locations(projectURL: duplicate).relative?.path,
+                       folder.appendingPathComponent("a.png").standardizedFileURL.path)
+        XCTAssertEqual(document.fileURL?.standardizedFileURL.path, projectURL().standardizedFileURL.path,
+                       "Il progetto di partenza non cambia file")
+        // Il file del progetto continua a calcolarlo dalla propria cartella.
+        try document.writeSafely(to: projectURL(), ofType: type, for: .saveOperation)
+        XCTAssertEqual(try description(at: projectURL()).photos.map(\.source.relativePath), ["../a.png"])
+    }
+
     /// Fuori dal main thread la scrittura usa solo la fotografia appena presa e la consuma:
     /// senza, fallisce invece di riscrivere uno stato vecchio.
     func testBackgroundWriteWithoutAFreshSnapshotFails() async throws {
