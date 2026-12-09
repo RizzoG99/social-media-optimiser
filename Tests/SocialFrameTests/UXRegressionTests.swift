@@ -129,6 +129,14 @@ final class UXRegressionTests: XCTestCase {
         XCTAssertEqual(Preset.all.first { $0.id == "linkedin-profile" }!.specificationStatus, .officialRequirement)
     }
 
+    /// La data di verifica è il 12 novembre in ogni lingua, mai "12/11" da leggere all'americana.
+    func testVerificationDateIsUnambiguousInEveryLanguage() {
+        let preset = Preset.all.first { $0.id == "x-header" }!
+        XCTAssertEqual(preset.verifiedOnText(locale: Locale(identifier: "en_US")), "November 12, 2026")
+        XCTAssertEqual(preset.verifiedOnText(locale: Locale(identifier: "it_IT")), "12 novembre 2026")
+        XCTAssertNil(Preset.all.first { $0.id == "facebook-post" }!.verifiedOnText())
+    }
+
     /// Il primo import in un progetto vuoto blocca le modifiche finché la foto non è aperta.
     func testFirstImportBlocksEditingUntilThePhotoIsOpen() async throws {
         let second = try sample()

@@ -32,15 +32,27 @@ extension Preset {
         default: return .practical
         }
     }
+    /// Ultima verifica riuscita delle fonti (12 novembre 2026, `docs/preset-e-fonti.md`). Giorno
+    /// di calendario senza ora: si mostra uguale in ogni fuso orario.
+    static let sourcesVerifiedOn = DateComponents(year: 2026, month: 11, day: 12)
     /// Only these destinations were successfully rechecked; never use a global date.
-    var verifiedOn: String? {
+    var verifiedOn: DateComponents? {
         switch id {
-        case "youtube-thumbnail", "youtube-shorts", "youtube-banner", "youtube-profile", "linkedin-profile", "linkedin-cover", "x-profile", "x-header": return "12/11/2026"
+        case "youtube-thumbnail", "youtube-shorts", "youtube-banner", "youtube-profile", "linkedin-profile", "linkedin-cover", "x-profile", "x-header": return Self.sourcesVerifiedOn
         default: return nil
         }
     }
+    /// Data della verifica scritta per esteso nella lingua dell'utente: "12/11/2026" in inglese
+    /// si leggerebbe 11 dicembre.
+    func verifiedOnText(locale: Locale = .current) -> String? {
+        // Mezzanotte del fuso attuale, formattata nello stesso fuso: il giorno non si sposta.
+        let gregorian = Calendar(identifier: .gregorian)
+        guard let verifiedOn, let date = gregorian.date(from: verifiedOn) else { return nil }
+        return date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, calendar: locale.calendar,
+                                               timeZone: gregorian.timeZone))
+    }
     var verificationNote: String {
-        if let verifiedOn { return L10n.format("Fonte verificata il %@", verifiedOn) }
+        if let verifiedOn = verifiedOnText() { return L10n.format("Fonte verificata il %@", verifiedOn) }
         return L10n.text("Dimensioni non verificate in una fonte ufficiale accessibile.")
     }
     var referenceNote: String {
