@@ -56,4 +56,18 @@ enum CropSelectionGeometry {
         let y = min(max(0, rect.minY + dy), max(0, 1 - rect.height))
         return CGRect(x: x, y: y, width: rect.width, height: rect.height)
     }
+
+    /// Ridimensionamento da tastiera e VoiceOver (A-02): il lato cresce o cala di `delta`
+    /// (frazione del contesto) attorno al centro, tra `minimum` e il contesto intero; vicino a un
+    /// bordo la selezione si sposta quanto basta per restare dentro. Il rapporto della selezione
+    /// resta quello di partenza, come con le maniglie.
+    static func resized(_ rect: CGRect, by delta: CGFloat, minimum: CGFloat) -> CGRect {
+        guard rect.width > 0, rect.height > 0 else { return rect }
+        let ratio = rect.height / rect.width
+        let largest = min(1, 1 / ratio)
+        let width = min(largest, max(min(minimum, largest), rect.width + delta))
+        let height = width * ratio
+        let centered = CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+        return moved(centered, dx: 0, dy: 0)
+    }
 }

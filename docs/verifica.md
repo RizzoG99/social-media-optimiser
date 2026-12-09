@@ -1,10 +1,40 @@
 # Verifica della versione 0.1
 
+## Audit HIG e accessibilità: comandi nei menu, gesti, focus e annunci — 9 dicembre 2026
+
+Toolchain locale Xcode 27.2 su macOS 27.2.1. Correzioni lato interfaccia dei rilievi H-01, H-02, H-03/C-04, H-04, H-09, H-14, H-15, A-01…A-04, C-01 (gesto) e C-03. Prove: test del model e dello stato dei menu (`MenuToolCommandsTests`, 9 test), non XCUITest: **l'app reale non è stata avviata**. Barra dei menu, tasti, focus, VoiceOver e trascinamento restano da collaudare (elenco sotto).
+
+- **H-01:** `EditorToolState` è posseduto dal documento (`SocialFrameProject.tools`) e `EditorMenuState` ne ripubblica solo `cropping`, `cloneMode` e la presenza della sorgente, insieme ad anteprima del ritaglio, timbri, guide e copia in corso (ADR-016). Menu Immagine: Applica ritaglio (↩), Annulla ritaglio (⎋), Strumento clone, Cambia sorgente del timbro, Elimina timbri; menu Vista: Guide della destinazione. Condizioni come l'inspector più nessun progetto e Mostra originale. `applyCrop`/`cancelCrop` non agiscono fuori dal ritaglio: Invio dal menu e dal pulsante predefinito dell'inspector applicano un solo passo (test). Frecce del timbro e raggio non ripubblicano i menu (test).
+- **H-02:** File › Interrompi copia ⌘.; Esc sul link della barra di stato solo fuori da Ritaglia, dove Esc annulla il ritaglio. Nessuna voce di menu ha due scorciatoie uguali.
+- **H-03/C-04:** scala adattata, Dimensioni reali e doppio clic usano `@Environment(\.displayScale)` del canvas al posto di `NSScreen.main`.
+- **H-04:** il trascinamento sulla finestra evidenzia il dettaglio con un bordo d'accento e accetta solo immagini (RAW compresi), cartelle e `.socialframe` (`OpenRouting.droppable`, test); senza file adatti il rilascio si rifiuta. Limiti: `dropDestination(for: URL.self)` evidenzia la destinazione per qualunque file, anche un `.txt`, e lo rifiuta solo al rilascio; nessun cursore "non consentito" prima del rilascio.
+- **C-01 (gesto):** il pizzico chiama `setZoom(_:recordUndo: false)` invece di scrivere `model.edit.zoom`; pan, timbro, pizzico e doppio clic controllano `model.canEdit`; sulla miniatura di una foto non disponibile il cursore è la freccia e l'avviso con Individua… resta cliccabile. Il percorso del model è già coperto da `StaleWorkTests`; quello della vista no.
+- **C-03:** il gruppo del formato attivo nella sidebar si apre anche quando cambia la piattaforma.
+- **A-01:** anello d'accento attorno alla foto quando il canvas ha il focus (fuori dai pixel); anelli di canvas e pellicola pieni con Aumenta contrasto.
+- **A-02:** nel ritaglio ⇧ + frecce ingrandiscono (↑ →) o riducono (↓ ←) la selezione dell'1% attorno al centro (`CropSelectionGeometry.resized`, test); la selezione per VoiceOver ha valore (lato e centro), azione regolabile e azioni Ingrandisci/Riduci selezione; le 8 maniglie hanno nomi distinti.
+- **A-03:** `AccessibilityNotification.Announcement` (macOS 14.0 nell'SDK) tramite `EditorModel.announce`, iniettabile: esito di export, Esporta tutto, import di più foto o dopo una copia (anche interrotta) ed esito di Autolivella. Mai avanzamenti; gli errori restano negli avvisi; l'import di una sola foto in un progetto vuoto non si annuncia (l'esito è la foto sul canvas). Test su import e Autolivella con l'annuncio iniettato: che VoiceOver parli davvero in una finestra AppKit non è provato; se resta muto, il ripiego è `NSAccessibility.post(element: hostWindow, notification: .announcementRequested, userInfo:)`.
+- **A-04:** azione del timbro solo in modalità clone; le azioni Sposta dicono cosa spostano (inquadratura, selezione, destinazione); nel ritaglio anche Ingrandisci/Riduci selezione.
+- **Minori:** ⌫ mostrato su Rimuovi dal progetto (H-09). Allarga il comportamento: prima ⌫ toglieva la foto solo con la pellicola a fuoco, ora ovunque nessun campo usi il tasto (canvas, sidebar); una foto senza modifiche non esportate si toglie senza conferma e la rimozione non si annulla. Da decidere dopo il collaudo; Mostra/Nascondi pellicola disattivata senza progetto (H-14); il pannello di Importa foto… e Apri immagini… ha il pulsante "Importa" (H-15).
+- `swift test --enable-code-coverage`: **280 test, 0 errori** (246 SocialFrame di cui 2 saltati; 34 SocialCore). `./scripts/build-app.sh` riuscito.
+
+Da provare nell'app reale:
+- Con l'inspector nascosto, in Ritaglia: Invio applica, Esc annulla, le voci del menu Immagine si attivano e disattivano come i pulsanti.
+- Con l'inspector aperto, in Ritaglia: scrivere nel campo Livella e premere Invio conferma il valore; va visto se applica anche il ritaglio (prima già col pulsante predefinito). Esc in un campo.
+- ⌫ in un campo di testo non rimuove la foto; ⌫ con il canvas a fuoco rimuove la foto selezionata (voce di menu senza ⌘, come P/X/U).
+- Durante una copia all'import: ⌘. e Esc interrompono; in Ritaglia Esc annulla solo il ritaglio.
+- Strumento clone dal menu da Inquadratura: passa a Strumenti con il clone acceso; Cambia sorgente ed Elimina timbri dal menu.
+- Anello di focus del canvas (Tab, clic) al 100% e adattato, con Aumenta contrasto; anello della pellicola.
+- ⇧ + frecce nel ritaglio; VoiceOver: valore e regolazione della selezione, nomi delle maniglie, azioni del canvas per strumento, annunci di export, import e Autolivella.
+- Trascinare sulla finestra una foto, una cartella, un `.socialframe` e un file di testo (bordo, rifiuto).
+- In Ritaglia con la sidebar a fuoco Invio applica il ritaglio dal menu: accettabile? ⇧ + frecce ridimensionano senza spostare la selezione (ordine di `onKeyPress` e `onMoveCommand` non provato).
+- Fuori da Ritaglia la voce Esc disattivata non trattiene l'Esc destinato a Interrompi copia; Invio nell'elenco dei Recenti del benvenuto apre ancora il progetto.
+- Dimensioni reali e "Vista %" con due schermi di densità diversa; pizzico sulla miniatura di una foto non disponibile.
+
 ## Audit del codice: lavoro asincrono obsoleto, model e documento — 9 dicembre 2026
 
 Toolchain locale Xcode 27.2 su macOS 27.2.1. Correzioni lato model e documento dei rilievi C-01, C-02, C-05, C-06, C-10, C-11 e C-13 dell'audit del codice; C-15 non riguarda `Sources/SocialFrame`. Solo test del model e del documento senza finestre, non XCUITest: **nessuna prova nell'app reale**. Ogni test nuovo è stato eseguito anche sul codice di prima e falliva, tranne `testPinchOnAnAvailablePhotoIsOneUndoStepWithinLimits`, che descrive l'API del pizzico (`setZoom(_:recordUndo: false)`) per la vista.
 
-- **C-01:** `checkpoint()` controlla `canEdit` come gli altri comandi (ADR-020). Su una foto non disponibile la sequenza del pizzico non cambia la modifica, non segna il progetto e non svuota la cronologia della foto, che dopo il rimontaggio ha ancora il suo Ripristina. Il gesto in `EditorView.swift` scrive ancora `model.edit.zoom`: va portato su `setZoom(_:recordUndo: false)` (lavoro separato).
+- **C-01:** `checkpoint()` controlla `canEdit` come gli altri comandi (ADR-020). Su una foto non disponibile la sequenza del pizzico non cambia la modifica, non segna il progetto e non svuota la cronologia della foto, che dopo il rimontaggio ha ancora il suo Ripristina. Il gesto in `EditorView.swift` scriveva ancora `model.edit.zoom`: portato su `setZoom(_:recordUndo: false)` nella voce successiva (audit HIG e accessibilità).
 - **C-02:** Ripristina durante una copia all'import (copia lenta iniettata): le copie fatte non entrano nel progetto ripristinato, nessun avviso, nessuna modifica segnalata; il file in corso finisce nella cartella scelta. Interrompi resta coperto da `ImportCopyModelTests`.
 - **C-05:** `SocialFrameProject.close()` chiama `EditorModel.cancelBackgroundWork()`: chiudendo durante una copia o un import non si importa più nulla nel model orfano. Un export in corso finisce.
 - **C-06:** export singolo ed Esporta tutto finiti dopo Ripristina: i file restano, ma lo stato esportato non passa al progetto ripristinato e non lo segna modificato.

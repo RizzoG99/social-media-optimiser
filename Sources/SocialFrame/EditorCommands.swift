@@ -16,29 +16,50 @@ final class EditorMenuState: ObservableObject {
         var filmstripFilter = FilmstripFilter.all
         /// Individua… per la foto selezionata non disponibile (#39).
         var canLocate = false
+        /// Ritaglio e timbro (H-01): i comandi dell'inspector esistono anche nel menu Immagine,
+        /// per l'inspector nascosto.
+        var cropping = false, hasCropPreview = false
+        var cloneMode = false, hasCloneSource = false, hasCloneStrokes = false
+        /// Guide della destinazione (menu Vista): solo per i formati che le hanno.
+        var hasDestinationGuides = false, showDestinationGuides = false
+        /// Interrompi copia (H-02).
+        var isCopying = false
     }
     @Published private(set) var values = Values()
     private var observation: AnyCancellable?
+    /// Trattenuto qui: senza `tools` dal chiamante (test) questo è l'unico riferimento.
+    private let tools: EditorToolState
 
-    init(model: EditorModel) {
-        values = Self.values(of: model)
-        // `objectWillChange` precede la modifica: la lettura avviene al giro successivo.
-        observation = model.objectWillChange
+    /// `tools` è lo stato di ritaglio e timbro del progetto; i test che non lo usano ne ricevono
+    /// uno proprio.
+    init(model: EditorModel, tools: EditorToolState? = nil) {
+        let tools = tools ?? EditorToolState(model: model, viewState: EditorViewState())
+        self.tools = tools
+        values = Self.values(of: model, tools: tools)
+        // `objectWillChange` precede la modifica: la lettura avviene al giro successivo. Il
+        // timbro pubblica a ogni freccia (destinazione) e il raggio a ogni evento dello slider:
+        // i menu cambiano solo se cambiano questi valori (ADR-016).
+        observation = model.objectWillChange.merge(with: tools.objectWillChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak model] _ in
-                guard let self, let model else { return }
-                let current = Self.values(of: model)
+            .sink { [weak self, weak model, weak tools] _ in
+                guard let self, let model, let tools else { return }
+                let current = Self.values(of: model, tools: tools)
                 if current != self.values { self.values = current }
             }
     }
 
-    private static func values(of model: EditorModel) -> Values {
+    private static func values(of model: EditorModel, tools: EditorToolState) -> Values {
         Values(hasDocument: model.document != nil, isLoading: model.isLoading, isExporting: model.isExporting,
                canUndo: model.canUndo, canRedo: model.canRedo, isAutoLeveling: model.isAutoLeveling,
                canExportAll: model.canExportAll, canSelectPrevious: model.canSelectPrevious,
                canSelectNext: model.canSelectNext, hasSelection: model.selectedItemID != nil,
                gridStyle: model.gridStyle, canRate: model.canRate, rating: model.selectedRating,
-               filmstripFilter: model.filmstripFilter, canLocate: model.canLocateSelection)
+               filmstripFilter: model.filmstripFilter, canLocate: model.canLocateSelection,
+               cropping: tools.cropping, hasCropPreview: model.cropPreview != nil,
+               cloneMode: tools.cloneMode, hasCloneSource: tools.cloneSource != nil,
+               hasCloneStrokes: !model.edit.cloneStrokes.isEmpty,
+               hasDestinationGuides: model.preset.hasDestinationGuides,
+               showDestinationGuides: model.showDestinationGuides, isCopying: model.isCopying)
     }
 }
 
@@ -108,6 +129,11 @@ struct EditorCommands: Commands {
             Button { model.exportAll() } label: { Label("Esporta tutto…", systemImage: "square.and.arrow.up.on.square") }
                 .keyboardShortcut("e", modifiers: [.command, .shift, .option])
                 .disabled(noProject || !state.canExportAll)
+            // H-02: ⌘. annulla l'operazione in corso (HIG Keyboards). Esc resta al ritaglio: la
+            // barra di stato lo usa per la copia solo fuori da Ritaglia.
+            Button("Interrompi copia", action: model.cancelCopy)
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(noProject || !state.isCopying)
         }
         SidebarCommands()
         // `InspectorCommands` mostra "Inspector Hide" in italiano: comando proprio
@@ -122,6 +148,7 @@ struct EditorCommands: Commands {
             Button(filmstripVisible ? L10n.text("Nascondi pellicola") : L10n.text("Mostra pellicola")) {
                 filmstripVisible.toggle()
             }
+            .disabled(noProject)
         }
         CommandGroup(before: .toolbar) {
             // ⇧⌘O: libera, e non scatta mentre si scrive nei campi dell'inspector (#15).
@@ -147,6 +174,10 @@ struct EditorCommands: Commands {
                 ForEach(CompositionGrid.allCases) { grid in Text(grid.title).tag(grid) }
             }
             .disabled(noProject)
+            // Come l'interruttore della sezione Guide dell'inspector (H-01).
+            Toggle(L10n.text("Guide della destinazione"), isOn: Binding(get: { state.showDestinationGuides },
+                                                                       set: { model.showDestinationGuides = $0 }))
+                .disabled(changesDisabled || !state.hasDestinationGuides)
             Divider()
         }
         CommandMenu("Immagine") {
@@ -155,6 +186,8 @@ struct EditorCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(String(tool.rawValue + 1))))
                     .disabled(editingDisabled)
             }
+            Divider()
+            ToolMenuItems(tools: active.tools, state: state, disabled: changesDisabled)
             Divider()
             Button(action: model.rotate) { Label("Ruota 90°", systemImage: "rotate.left") }
                 .keyboardShortcut("l").disabled(changesDisabled)
@@ -187,8 +220,40 @@ struct EditorCommands: Commands {
             // Stesse condizioni del pulsante dell'avviso sul canvas (#39).
             Button("Individua…") { if let id = model.selectedItemID { model.locate(id) } }
                 .disabled(noProject || !state.canLocate)
+            // ⌫ come nella pellicola (H-09): tasto senza ⌘, quindi i campi di testo lo ricevono
+            // prima del menu (ADR-018).
             Button("Rimuovi dal progetto") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
+                .keyboardShortcut(.delete, modifiers: [])
                 .disabled(noProject || !state.hasSelection || state.isExporting)
         }
+    }
+}
+
+/// Comandi di ritaglio e timbro del menu Immagine (H-01): gli stessi dell'inspector, raggiungibili
+/// anche con l'inspector nascosto, con le stesse condizioni. Vista propria: il corpo di
+/// `EditorCommands` resta leggibile per il type checker.
+private struct ToolMenuItems: View {
+    let tools: EditorToolState
+    let state: EditorMenuState.Values
+    /// Nessun progetto, nessuna foto modificabile o Mostra originale.
+    let disabled: Bool
+
+    var body: some View {
+        // Invio ed Esc senza modificatori: come P/X/U (ADR-018) un campo di testo li riceve prima
+        // del menu. Con l'inspector aperto anche i suoi pulsanti Applica/Annulla li usano; il
+        // ritaglio si applica comunque una volta sola (`EditorToolState.applyCrop`).
+        Button("Applica ritaglio", action: tools.applyCrop)
+            .keyboardShortcut(.return, modifiers: [])
+            .disabled(disabled || !state.cropping || !state.hasCropPreview)
+        Button("Annulla ritaglio", action: tools.cancelCrop)
+            .keyboardShortcut(.escape, modifiers: [])
+            .disabled(disabled || !state.cropping)
+        Divider()
+        Toggle(L10n.text("Strumento clone"), isOn: Binding(get: { state.cloneMode }, set: tools.setCloneMode))
+            .disabled(disabled)
+        Button("Cambia sorgente del timbro", action: tools.clearCloneSource)
+            .disabled(disabled || !state.cloneMode || !state.hasCloneSource)
+        Button("Elimina timbri", action: tools.deleteCloneStrokes)
+            .disabled(disabled || !state.hasCloneStrokes)
     }
 }

@@ -122,7 +122,6 @@
 "Bassa" = "Low";
 "Standard" = "Standard";
 "Alta" = "High";
-"Maniglia ritaglio" = "Crop Handle";
 // Shell HIG (ADR-013)
 "Nessuna foto" = "No Photo";
 "Strumento" = "Tool";
@@ -280,3 +279,26 @@
 "Ricerca degli originali…" = "Looking for the originals…";
 "«%@» è cambiato dopo l’ultimo salvataggio del progetto." = "“%@” changed after the project was last saved.";
 "Scegli un progetto, una o più foto, oppure una cartella." = "Choose a project, one or more photos, or a folder.";
+"Applica ritaglio" = "Apply Crop";
+"Annulla ritaglio" = "Cancel Crop";
+"Cambia sorgente del timbro" = "Change Clone Source";
+"Sposta selezione a sinistra" = "Move selection left";
+"Sposta selezione a destra" = "Move selection right";
+"Sposta selezione in alto" = "Move selection up";
+"Sposta selezione in basso" = "Move selection down";
+"Sposta destinazione a sinistra" = "Move target left";
+"Sposta destinazione a destra" = "Move target right";
+"Sposta destinazione in alto" = "Move target up";
+"Sposta destinazione in basso" = "Move target down";
+"Ingrandisci selezione" = "Enlarge selection";
+"Riduci selezione" = "Shrink selection";
+"Usa le frecce per spostare la selezione e Maiuscole con le frecce per ingrandirla o ridurla. Invio applica il ritaglio, Esc lo annulla." = "Use the arrow keys to move the selection and Shift with the arrow keys to enlarge or shrink it. Return applies the crop, Escape cancels it.";
+"Maniglia in alto a sinistra" = "Top-left handle";
+"Maniglia in alto" = "Top handle";
+"Maniglia in alto a destra" = "Top-right handle";
+"Maniglia a destra" = "Right handle";
+"Maniglia in basso a destra" = "Bottom-right handle";
+"Maniglia in basso" = "Bottom handle";
+"Maniglia in basso a sinistra" = "Bottom-left handle";
+"Maniglia a sinistra" = "Left handle";
+"Lato %d%% del contesto, centro %d%%, %d%%" = "Side %d%% of the image, center %d%%, %d%%";

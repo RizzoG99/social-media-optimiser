@@ -122,7 +122,6 @@
 "Bassa" = "Bassa";
 "Standard" = "Standard";
 "Alta" = "Alta";
-"Maniglia ritaglio" = "Maniglia ritaglio";
 // Shell HIG (ADR-013)
 "Nessuna foto" = "Nessuna foto";
 "Strumento" = "Strumento";
@@ -280,3 +279,26 @@
 "Ricerca degli originali…" = "Ricerca degli originali…";
 "«%@» è cambiato dopo l’ultimo salvataggio del progetto." = "«%@» è cambiato dopo l’ultimo salvataggio del progetto.";
 "Scegli un progetto, una o più foto, oppure una cartella." = "Scegli un progetto, una o più foto, oppure una cartella.";
+"Applica ritaglio" = "Applica ritaglio";
+"Annulla ritaglio" = "Annulla ritaglio";
+"Cambia sorgente del timbro" = "Cambia sorgente del timbro";
+"Sposta selezione a sinistra" = "Sposta selezione a sinistra";
+"Sposta selezione a destra" = "Sposta selezione a destra";
+"Sposta selezione in alto" = "Sposta selezione in alto";
+"Sposta selezione in basso" = "Sposta selezione in basso";
+"Sposta destinazione a sinistra" = "Sposta destinazione a sinistra";
+"Sposta destinazione a destra" = "Sposta destinazione a destra";
+"Sposta destinazione in alto" = "Sposta destinazione in alto";
+"Sposta destinazione in basso" = "Sposta destinazione in basso";
+"Ingrandisci selezione" = "Ingrandisci selezione";
+"Riduci selezione" = "Riduci selezione";
+"Usa le frecce per spostare la selezione e Maiuscole con le frecce per ingrandirla o ridurla. Invio applica il ritaglio, Esc lo annulla." = "Usa le frecce per spostare la selezione e Maiuscole con le frecce per ingrandirla o ridurla. Invio applica il ritaglio, Esc lo annulla.";
+"Maniglia in alto a sinistra" = "Maniglia in alto a sinistra";
+"Maniglia in alto" = "Maniglia in alto";
+"Maniglia in alto a destra" = "Maniglia in alto a destra";
+"Maniglia a destra" = "Maniglia a destra";
+"Maniglia in basso a destra" = "Maniglia in basso a destra";
+"Maniglia in basso" = "Maniglia in basso";
+"Maniglia in basso a sinistra" = "Maniglia in basso a sinistra";
+"Maniglia a sinistra" = "Maniglia a sinistra";
+"Lato %d%% del contesto, centro %d%%, %d%%" = "Lato %d%% del contesto, centro %d%%, %d%%";

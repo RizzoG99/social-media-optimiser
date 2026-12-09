@@ -15,16 +15,18 @@ struct EditorView: View {
     let model: EditorModel
     @ObservedObject var viewState: EditorViewState
     @StateObject private var shell: ModelSlice<ShellValues>
-    /// Posseduto senza osservarlo: lo osservano canvas e inspector.
-    @State private var tools: EditorToolState
+    /// Posseduto dal documento come `viewState` (H-01): la radice non lo osserva, lo osservano
+    /// canvas e inspector; i menu ne leggono i valori da `EditorMenuState`.
+    private let tools: EditorToolState
     @AppStorage("filmstripVisible") private var filmstripVisible = true
     @State private var expandedPlatforms: Set<Platform> = []
+    @State private var isDropTargeted = false
 
-    init(model: EditorModel, viewState: EditorViewState) {
+    init(model: EditorModel, viewState: EditorViewState, tools: EditorToolState) {
         self.model = model
         _viewState = ObservedObject(wrappedValue: viewState)
         _shell = StateObject(wrappedValue: ModelSlice(model: model, read: ShellValues.init))
-        _tools = State(initialValue: EditorToolState(model: model, viewState: viewState))
+        self.tools = tools
     }
 
     private var state: ShellValues { shell.values }
@@ -43,6 +45,17 @@ struct EditorView: View {
                 EditorStatusBar(model: model, viewState: viewState)
             }
             .frame(minWidth: 460)
+            // Destinazione evidenziata solo mentre i file sono sopra la finestra (H-04), come nel
+            // benvenuto.
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.accentColor, lineWidth: 3)
+                        .padding(4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .inspector(isPresented: $viewState.inspectorVisible) {
                 EditorInspector(model: model, viewState: viewState, tools: tools, tool: viewState.tool,
                                 locked: viewState.showsOriginal)
@@ -51,11 +64,13 @@ struct EditorView: View {
         }
         .toolbar { toolbarContent }
         // Instradamento unico (#37): un progetto trascinato si apre nella sua finestra, le foto
-        // vengono in questo progetto.
+        // vengono in questo progetto. Solo immagini, cartelle e progetti (H-04): altrimenti il
+        // rilascio viene rifiutato.
         .dropDestination(for: URL.self) { urls, _ in
-            guard !urls.isEmpty else { return false }
-            model.route(urls); return true
-        }
+            let accepted = OpenRouting.droppable(urls)
+            guard !accepted.isEmpty else { return false }
+            model.route(accepted); return true
+        } isTargeted: { isDropTargeted = $0 }
         .alert("Impossibile completare l’operazione", isPresented: Binding(get: { state.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(state.errorMessage ?? "") }
@@ -114,8 +129,10 @@ struct EditorView: View {
             }
         }
         .disabled(state.isLoading)
-        // La selezione deve restare visibile: si apre il gruppo del formato attivo.
+        // La selezione deve restare visibile: si apre il gruppo del formato attivo, anche quando
+        // cambia con la foto, Annulla o Ripristina (C-03).
         .onAppear { expandedPlatforms.insert(state.platform) }
+        .onChange(of: state.platform) { _, platform in expandedPlatforms.insert(platform) }
         .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
     }
 
@@ -229,8 +246,11 @@ struct EditorStatusBar: View {
                 .contentTransition(.opacity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: state.status)
             if state.isCopying {
+                // Anche in File › Interrompi copia (⌘.). Esc qui solo fuori da Ritaglia, dove
+                // annulla il ritaglio (H-02).
                 Button("Interrompi copia", action: model.cancelCopy)
                     .buttonStyle(.link)
+                    .keyboardShortcut(viewState.tool == .crop ? nil : .cancelAction)
                     .help("Le foto già copiate entrano nel progetto; le altre restano sul disco.")
             }
             Spacer(minLength: 12)
@@ -308,6 +328,10 @@ struct ExternalImportSheet: View {
 /// riguardano vista, ritaglio e clone.
 struct EditorCanvas: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Scala dello schermo che ospita la finestra (C-04): `NSScreen.main` è quello della finestra
+    /// key, sbagliato con due schermi di densità diversa.
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var model: EditorModel
     @ObservedObject var viewState: EditorViewState
     /// Spazio + trascinamento al 100%: solo il canvas si aggiorna a ogni evento.
@@ -398,7 +422,7 @@ struct EditorCanvas: View {
         } else if let image = model.preview {
             GeometryReader { proxy in
                 let fitted = fittedCanvasSize(in: proxy.size)
-                let backing = NSScreen.main?.backingScaleFactor ?? 2
+                let backing = displayScale
                 let fitScale = min(4, max(0.1, Double(fitted.width * backing / CGFloat(model.preset.width))))
                 let size = viewState.viewAt100 ? CGSize(width: CGFloat(model.preset.width) * viewState.viewScale / backing, height: CGFloat(model.preset.height) * viewState.viewScale / backing) : fitted
                 accessibleCanvas(image: tools.cropping ? (model.cropPreview ?? image) : image, size: size, container: proxy.size)
@@ -562,8 +586,8 @@ struct EditorCanvas: View {
             .simultaneousGesture(cloneGesture(size: size))
             .simultaneousGesture(magnifyGesture)
             .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
-                guard !tools.cloneMode, !tools.cropping else { return }
-                let scale = CGFloat(model.preset.width) / (NSScreen.main?.backingScaleFactor ?? 2) / size.width
+                guard model.canEdit, !tools.cloneMode, !tools.cropping else { return }
+                let scale = CGFloat(model.preset.width) / displayScale / size.width
                 viewState.viewOffset = viewState.viewAt100 ? .zero : CGSize(width: (size.width / 2 - tap.location.x) * scale, height: (size.height / 2 - tap.location.y) * scale)
                 viewState.viewScale = 1
                 viewState.viewAt100.toggle()
@@ -572,14 +596,16 @@ struct EditorCanvas: View {
 
     /// Nel ritaglio il cursore lo decide la selezione (`CropOverlay`); fuori resta la freccia.
     private var canvasCursor: CanvasCursor {
-        if tools.cropping { return .arrow }
+        // Miniatura di una foto non disponibile: niente da trascinare.
+        if tools.cropping || model.unavailableMessage != nil { return .arrow }
         if tools.cloneMode { return .crosshair }
         return dragOrigin == nil && viewDragOrigin == nil ? .openHand : .closedHand
     }
 
     private func panGesture(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 1).onChanged { value in
-            guard !model.isLoading, !tools.cloneMode, !tools.cropping else { return }
+            // Una foto non disponibile (F-16) mostra solo la miniatura: nessun gesto (C-01).
+            guard model.canEdit, !tools.cloneMode, !tools.cropping else { return }
             if viewState.viewAt100 && CGEventSource.keyState(.combinedSessionState, key: 49) {
                 if viewDragOrigin == nil { viewDragOrigin = viewState.viewOffset }
                 viewState.viewOffset = CGSize(width: viewDragOrigin!.width + value.translation.width, height: viewDragOrigin!.height + value.translation.height)
@@ -600,7 +626,7 @@ struct EditorCanvas: View {
 
     private func cloneGesture(size: CGSize) -> some Gesture {
         SpatialTapGesture().onEnded { value in
-            guard !model.isLoading, tools.cloneMode, !tools.cropping else { return }
+            guard model.canEdit, tools.cloneMode, !tools.cropping else { return }
             canvasFocused = true
             let point = normalizedPoint(value.location, in: size)
             tools.cloneTarget = point
@@ -614,12 +640,14 @@ struct EditorCanvas: View {
 
     private var magnifyGesture: some Gesture {
         MagnifyGesture().onChanged { value in
-            guard !model.isLoading, !tools.cropping, !tools.cloneMode else { return }
+            guard model.canEdit, !tools.cropping, !tools.cloneMode else { return }
             if magnifyOrigin == nil {
                 model.beginInteraction()
                 model.checkpoint(); model.clearCloneStrokes(); tools.cloneSource = nil; magnifyOrigin = model.edit.zoom
             }
-            model.edit.zoom = min(8, max(1, (magnifyOrigin ?? 1) * value.magnification))
+            // Dal model, con i suoi limiti e `canEdit` (C-01): un solo passo di cronologia,
+            // preso all'inizio del gesto, e nessun debounce (ADR-008).
+            model.setZoom((magnifyOrigin ?? 1) * value.magnification, recordUndo: false)
         }.onEnded { _ in
             if magnifyOrigin != nil { model.endInteraction() }
             magnifyOrigin = nil
@@ -632,10 +660,28 @@ struct EditorCanvas: View {
 
     private func accessibleCanvas(image: NSImage, size: CGSize, container: CGSize) -> some View {
         interactiveCanvas(image: image, size: size)
+            // Anello di focus attorno alla foto, fuori dai pixel (A-01): l'anello di sistema
+            // seguirebbe l'intera area del canvas. Più marcato con Aumenta contrasto.
+            .overlay {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(Color.accentColor.opacity(contrast == .increased ? 1 : 0.6), lineWidth: 3)
+                    .padding(-6)
+                    .opacity(canvasFocused ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .position(x: container.width / 2, y: container.height / 2)
             .focusable()
             .focusEffectDisabled()
             .focused($canvasFocused)
+            // ⇧ + frecce nel ritaglio ingrandiscono o riducono la selezione (A-02); prima di
+            // `onMoveCommand`, che altrimenti la sposterebbe.
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+                guard tools.cropping, press.modifiers.contains(.shift) else { return .ignored }
+                let grow = press.key == .upArrow || press.key == .rightArrow
+                tools.resizeCrop(by: grow ? 0.01 : -0.01)
+                return .handled
+            }
             .onMoveCommand(perform: moveCanvas)
             .onKeyPress(characters: RatingKeys.characters) { RatingKeys.handle($0, model: model) }
             .onKeyPress(.space) {
@@ -647,18 +693,32 @@ struct EditorCanvas: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Anteprima dell’immagine")
             .accessibilityHint(canvasAccessibilityHint)
-            .accessibilityAction(named: Text("Sposta a sinistra")) { move(horizontal: -0.01, vertical: 0) }
-            .accessibilityAction(named: Text("Sposta a destra")) { move(horizontal: 0.01, vertical: 0) }
-            .accessibilityAction(named: Text("Sposta in alto")) { move(horizontal: 0, vertical: 0.01) }
-            .accessibilityAction(named: Text("Sposta in basso")) { move(horizontal: 0, vertical: -0.01) }
-            .accessibilityAction(named: Text("Scegli sorgente o applica timbro")) {
-                if tools.cloneMode { hoverPoint = nil; tools.applyCloneAtTarget() }
-            }
+            .accessibilityActions { canvasAccessibilityActions }
             .accessibilityIdentifier("image-preview")
     }
 
+    /// Azioni VoiceOver del canvas (A-04): il nome di Sposta dice cosa si sposta nello strumento
+    /// attivo; timbro e dimensione della selezione solo dove agiscono.
+    @ViewBuilder private var canvasAccessibilityActions: some View {
+        let target = tools.cropping ? CanvasMoveTarget.selection : tools.cloneMode ? .cloneTarget : .framing
+        Button(target.title(.left)) { move(horizontal: -0.01, vertical: 0) }
+        Button(target.title(.right)) { move(horizontal: 0.01, vertical: 0) }
+        Button(target.title(.up)) { move(horizontal: 0, vertical: 0.01) }
+        Button(target.title(.down)) { move(horizontal: 0, vertical: -0.01) }
+        if tools.cloneMode && !tools.cropping {
+            Button(L10n.text("Scegli sorgente o applica timbro")) { hoverPoint = nil; tools.applyCloneAtTarget() }
+        }
+        if tools.cropping {
+            Button(L10n.text("Ingrandisci selezione")) { tools.resizeCrop(by: 0.01) }
+            Button(L10n.text("Riduci selezione")) { tools.resizeCrop(by: -0.01) }
+        }
+    }
+
     private var canvasAccessibilityHint: String {
-        tools.cloneMode
+        if tools.cropping {
+            return L10n.text("Usa le frecce per spostare la selezione e Maiuscole con le frecce per ingrandirla o ridurla. Invio applica il ritaglio, Esc lo annulla.")
+        }
+        return tools.cloneMode
             ? L10n.text("Usa le frecce per spostare la destinazione e Spazio per scegliere la sorgente o applicare un timbro. Le coordinate sono disponibili nei controlli del clone.")
             : L10n.text("Usa le frecce o i pulsanti Sposta foto per spostare l’inquadratura. Usa Zoom per ingrandire.")
     }
@@ -675,6 +735,28 @@ struct EditorCanvas: View {
         case .up: move(horizontal: 0, vertical: 0.01)
         case .down: move(horizontal: 0, vertical: -0.01)
         @unknown default: break
+        }
+    }
+}
+
+/// Cosa spostano frecce e azioni Sposta del canvas nello strumento attivo (A-04).
+private enum CanvasMoveTarget {
+    case framing, selection, cloneTarget
+
+    func title(_ direction: MoveCommandDirection) -> String {
+        switch (self, direction) {
+        case (.framing, .left): return L10n.text("Sposta a sinistra")
+        case (.framing, .right): return L10n.text("Sposta a destra")
+        case (.framing, .up): return L10n.text("Sposta in alto")
+        case (.framing, _): return L10n.text("Sposta in basso")
+        case (.selection, .left): return L10n.text("Sposta selezione a sinistra")
+        case (.selection, .right): return L10n.text("Sposta selezione a destra")
+        case (.selection, .up): return L10n.text("Sposta selezione in alto")
+        case (.selection, _): return L10n.text("Sposta selezione in basso")
+        case (.cloneTarget, .left): return L10n.text("Sposta destinazione a sinistra")
+        case (.cloneTarget, .right): return L10n.text("Sposta destinazione a destra")
+        case (.cloneTarget, .up): return L10n.text("Sposta destinazione in alto")
+        case (.cloneTarget, _): return L10n.text("Sposta destinazione in basso")
         }
     }
 }
@@ -787,9 +869,7 @@ struct EditorInspector: View {
         .disabled(editingDisabled)
     }
 
-    private var hasDestinationGuides: Bool {
-        state.preset.id == "youtube-banner" || state.preset.id.hasSuffix("-profile")
-    }
+    private var hasDestinationGuides: Bool { state.preset.hasDestinationGuides }
 
     private var cropSection: some View {
         Section(L10n.text("Ritaglia")) {
@@ -847,7 +927,7 @@ struct EditorInspector: View {
                     }
                 }
                 Text("Percentuale del lato corto dell’immagine.").font(.caption).foregroundStyle(.secondary)
-                Button(L10n.text("Cambia sorgente")) { tools.cloneSource = nil }
+                Button(L10n.text("Cambia sorgente"), action: tools.clearCloneSource)
                     .disabled(tools.cloneSource == nil)
                 DisclosureGroup(L10n.text("Posizione del timbro")) {
                     Text("Coordinate in percentuale, dall’angolo in basso a sinistra.").font(.caption).foregroundStyle(.secondary)
@@ -862,7 +942,7 @@ struct EditorInspector: View {
                 }
             }
             if state.cloneStrokeCount > 0 {
-                Button(L10n.format("Elimina timbri (%d)", state.cloneStrokeCount)) { model.checkpoint(); model.clearCloneStrokes() }
+                Button(L10n.format("Elimina timbri (%d)", state.cloneStrokeCount), action: tools.deleteCloneStrokes)
             }
             Text("Cambiare inquadratura o formato elimina i timbri. Premi ⌘Z per annullare la modifica e recuperarli.")
                 .font(.caption).foregroundStyle(.secondary)

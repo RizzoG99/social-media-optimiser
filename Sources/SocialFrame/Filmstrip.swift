@@ -143,11 +143,13 @@ private struct FilmstripItem: View {
 /// la cella attiva dipende dal focus.
 private struct FilmstripFocusRing: View {
     @Environment(\.filmstripFocused) private var focused
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if focused {
+            // Pieno con Aumenta contrasto (A-01), come l'anello del canvas.
             RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 3)
+                .strokeBorder(Color.accentColor.opacity(contrast == .increased ? 1 : 0.5), lineWidth: 3)
         }
     }
 }

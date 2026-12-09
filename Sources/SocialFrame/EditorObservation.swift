@@ -422,16 +422,43 @@ final class EditorToolState: ObservableObject {
         cropping = true
     }
 
+    // Invio ed Esc arrivano dal menu Immagine e, con l'inspector aperto, anche dai suoi pulsanti
+    // predefiniti (H-01): fuori dal ritaglio non fanno nulla, e il ritaglio si applica una volta.
     func cancelCrop() {
+        guard cropping else { return }
         cropping = false
         model.cancelCrop()
         viewState.tool = .composition
     }
 
     func applyCrop() {
+        guard cropping else { return }
         model.applyCrop(bottomOriginCropRect)
         cropping = false
         viewState.tool = .composition
+    }
+
+    /// Strumento clone dal menu Immagine (H-01): attivarlo porta allo strumento Strumenti, perché
+    /// cambiando strumento il canvas spegne il clone.
+    func setCloneMode(_ enabled: Bool) {
+        if enabled && viewState.tool != .tools { viewState.tool = .tools }
+        if cloneMode != enabled { cloneMode = enabled }
+    }
+
+    /// Cambia sorgente: il prossimo clic (o Spazio) sceglie una nuova sorgente.
+    func clearCloneSource() { if cloneSource != nil { cloneSource = nil } }
+
+    /// Elimina timbri: un passo di cronologia, come il pulsante dell'inspector.
+    func deleteCloneStrokes() {
+        guard model.canEdit, !model.edit.cloneStrokes.isEmpty else { return }
+        model.checkpoint(); model.clearCloneStrokes()
+    }
+
+    /// Ritaglio da tastiera e VoiceOver (A-02): ingrandisce o riduce la selezione attorno al
+    /// centro, entro il contesto e il lato minimo.
+    func resizeCrop(by delta: Double) {
+        guard cropping, !model.isLoading else { return }
+        crop.rect = CropSelectionGeometry.resized(crop.rect, by: delta, minimum: model.minimumCropSide)
     }
 
     func move(horizontal: Double, vertical: Double) {

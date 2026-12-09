@@ -81,7 +81,10 @@ public final class SocialFrameProject: NSDocument {
     var loadedModel: EditorModel? { storedModel }
 
     private(set) lazy var viewState = EditorViewState()
-    private(set) lazy var menu = EditorMenuState(model: model)
+    /// Ritaglio e timbro clone, condivisi da canvas, inspector e barra dei menu (H-01): i menu
+    /// leggono solo i valori ripubblicati da `EditorMenuState` (ADR-016).
+    private(set) lazy var tools = EditorToolState(model: model, viewState: viewState)
+    private(set) lazy var menu = EditorMenuState(model: model, tools: tools)
 
     /// Documento con un model già pronto (test).
     init(model: EditorModel) {
@@ -409,7 +412,7 @@ final class ProjectWindowController: NSWindowController {
         let model = project.model
         // La dimensione minima data dal window controller viene azzerata dal bridging: la
         // decide la vista, con `sizingOptions` (#42).
-        let root = EditorView(model: model, viewState: project.viewState)
+        let root = EditorView(model: model, viewState: project.viewState, tools: project.tools)
             .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = [.toolbars]

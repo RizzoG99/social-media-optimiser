@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import SocialCore
 import os
+import Accessibility
 
 /// Punti di interesse per Instruments (Time Profiler, SwiftUI): eventi di trascinamento,
 /// fotogrammi mostrati, miniature della pellicola e cambio foto. Costo trascurabile senza registrazione.
@@ -85,6 +86,13 @@ final class EditorModel: ObservableObject {
     var onNewProject: ((_ urls: [URL], _ copy: Bool) -> Void)?
     /// Originali degli altri progetti aperti: l'export non li sovrascrive mai (#37).
     var otherProjectOriginals: (() -> [URL])?
+    /// Annuncio VoiceOver dell'esito di export, import (anche dopo una copia) e Autolivella
+    /// (A-03): solo esiti, mai avanzamenti come "Copia n di m". Gli errori arrivano già con
+    /// l'avviso. Iniettabile per i test.
+    var announce: @MainActor (String) -> Void = { text in
+        // macOS 14+, come il deployment target (Accessibility.framework, verificato nell'SDK).
+        AccessibilityNotification.Announcement(text).post()
+    }
 
     init(estimateLevel: @escaping (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion? = { document, preset, edit in
         try await Task.detached(priority: .userInitiated) {
@@ -741,7 +749,8 @@ final class EditorModel: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.prompt = L10n.text("Apri")
+        // Il pulsante nomina il compito (H-15, HIG File management).
+        panel.prompt = L10n.text("Importa")
         panel.message = L10n.text("Scegli una o più foto, oppure una cartella.")
         present(panel) { [weak self] response in
             if response == .OK { self?.route(panel.urls) }
@@ -890,6 +899,9 @@ final class EditorModel: ObservableObject {
                 status = L10n.format("Foto nel progetto: %d · aggiunte: %d", items.count, added)
             }
             if let note { status += " · " + note }
+            // Con una sola foto aperta l'esito è la foto stessa sul canvas; senza foto aggiunte un
+            // errore arriva già con l'avviso.
+            if added > 0 ? (items.count > 1 || note != nil) : errorMessage == nil { announce(status) }
         }
     }
 
@@ -1452,17 +1464,17 @@ final class EditorModel: ObservableObject {
             do {
                 let suggestion = try await estimateLevel(document, preset, edit)
                 guard self.document === document, revision == requestedRevision, !isLoading else {
-                    autoLevelMessage = L10n.text("Inquadratura cambiata: ripeti l’autolivellamento.")
+                    finishAutoLevel(L10n.text("Inquadratura cambiata: ripeti l’autolivellamento."))
                     return
                 }
                 guard let suggestion, suggestion.straightenDegrees.isFinite,
                       (-45...45).contains(suggestion.straightenDegrees),
                       suggestion.confidence.isFinite, suggestion.confidence >= 0.6 else {
-                    autoLevelMessage = L10n.text("Orizzonte non riconosciuto con sufficiente affidabilità. Usa Livella.")
+                    finishAutoLevel(L10n.text("Orizzonte non riconosciuto con sufficiente affidabilità. Usa Livella."))
                     return
                 }
                 guard abs(suggestion.straightenDegrees - self.edit.straightenDegrees) >= 0.05 else {
-                    autoLevelMessage = L10n.text("L’immagine risulta già livellata.")
+                    finishAutoLevel(L10n.text("L’immagine risulta già livellata."))
                     return
                 }
                 checkpoint()
@@ -1470,12 +1482,18 @@ final class EditorModel: ObservableObject {
                 adjusted.cloneStrokes = []
                 adjusted.straightenDegrees = suggestion.straightenDegrees
                 self.edit = adjusted
-                autoLevelMessage = L10n.format("Livellamento applicato: %.1f°. Puoi annullare con ⌘Z.", suggestion.straightenDegrees)
+                finishAutoLevel(L10n.format("Livellamento applicato: %.1f°. Puoi annullare con ⌘Z.", suggestion.straightenDegrees))
             } catch {
                 guard self.document === document, revision == requestedRevision else { return }
-                autoLevelMessage = L10n.text("Analisi non disponibile. Usa Livella per la correzione manuale.")
+                finishAutoLevel(L10n.text("Analisi non disponibile. Usa Livella per la correzione manuale."))
             }
         }
+    }
+
+    /// Esito di Autolivella: nell'inspector e annunciato a VoiceOver (A-03).
+    private func finishAutoLevel(_ message: String) {
+        autoLevelMessage = message
+        announce(message)
     }
 
     func requestPreview() {
@@ -1615,6 +1633,7 @@ final class EditorModel: ObservableObject {
                     persistentStateDidChange()
                 }
                 status = L10n.format("Esportato %@ · %@", url.lastPathComponent, preset.sizeDescription)
+                announce(status)
                 isExporting = false
                 afterSuccess?()
             } catch { errorMessage = error.localizedDescription }
@@ -1760,6 +1779,7 @@ final class EditorModel: ObservableObject {
             status = L10n.format("Esportate %d foto su %d in %@", exported, jobs.count, folder.lastPathComponent)
             if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
             if unavailable > 0 { status += " · " + L10n.format("%d foto non disponibili saltate.", unavailable) }
+            announce(status)
             if failures.isEmpty {
                 afterSuccess?()
             } else {
