@@ -432,6 +432,8 @@ struct EditorCanvas: View {
                             CropOverlayHost(selection: tools.crop, minimum: model.minimumCropSide,
                                             grid: viewState.showsCompositionGrid(model.gridStyle) ? model.gridStyle : .none,
                                             gridOpacity: model.gridOpacity)
+                                // La selezione sta sopra il canvas: anche qui un clic dà il focus.
+                                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in focusCanvas() })
                                 .frame(width: size.width, height: size.height)
                                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                         }
@@ -658,8 +660,25 @@ struct EditorCanvas: View {
         CGPoint(x: min(1, max(0, point.x / size.width)), y: min(1, max(0, 1 - point.y / size.height)))
     }
 
+    /// Focus al canvas. Un campo dell'inspector in modifica (editor di campo di AppKit) resta
+    /// first responder anche se `canvasFocused` diventa vero: si chiude prima la modifica, che
+    /// conferma il valore scritto, poi il focus torna al canvas al giro successivo.
+    private func focusCanvas() {
+        if let window = model.hostWindow, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            window.makeFirstResponder(nil)
+            canvasFocused = false
+            DispatchQueue.main.async { canvasFocused = true }
+        } else if !canvasFocused {
+            canvasFocused = true
+        }
+    }
+
     private func accessibleCanvas(image: NSImage, size: CGSize, container: CGSize) -> some View {
         interactiveCanvas(image: image, size: size)
+            // Un clic o un trascinamento sulla foto (anche sulla selezione del ritaglio) le dà il
+            // focus e lo toglie a un campo dell'inspector: dopo aver scritto Livella, Invio
+            // torna ad applicare il ritaglio.
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in focusCanvas() })
             // Anello di focus attorno alla foto, fuori dai pixel (A-01): l'anello di sistema
             // seguirebbe l'intera area del canvas. Più marcato con Aumenta contrasto.
             .overlay {
@@ -830,7 +849,8 @@ struct EditorInspector: View {
 
     private var straightenAdjustment: some View {
         PrecisionAdjustment(title: L10n.text("Livella"), value: state.straighten, range: EditState.straightenRange, step: 0.1, initial: 0, digits: 1, unit: "°",
-                            update: model.setStraighten, begin: model.beginInteraction, end: model.endInteraction)
+                            update: model.setStraighten, begin: model.beginInteraction, end: model.endInteraction,
+                            textFocus: tools.setEditingText)
     }
 
     @ViewBuilder private var autoLevelControls: some View {
@@ -847,7 +867,8 @@ struct EditorInspector: View {
     private var compositionSection: some View {
         Section(L10n.text("Inquadratura")) {
             PrecisionAdjustment(title: L10n.text("Zoom"), value: state.zoom, range: EditState.zoomRange, step: 0.01, initial: 1, digits: 0, unit: "×",
-                                update: model.setZoom, begin: model.beginInteraction, end: model.endInteraction)
+                                update: model.setZoom, begin: model.beginInteraction, end: model.endInteraction,
+                                textFocus: tools.setEditingText)
             straightenAdjustment
             autoLevelControls
             DisclosureGroup(L10n.text("Sposta foto")) {
@@ -888,10 +909,11 @@ struct EditorInspector: View {
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
+                // Con il focus nel campo Livella Invio ed Esc restano al campo (come nel menu).
                 Button(L10n.text("Annulla"), action: tools.cancelCrop)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(tools.editingText ? nil : .cancelAction)
                 Button(L10n.text("Applica"), action: tools.applyCrop)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(tools.editingText ? nil : .defaultAction)
                     .disabled(!state.hasCropPreview)
             }
         }
@@ -1019,6 +1041,9 @@ private struct PrecisionAdjustment: View {
     let update: (Double, Bool) -> Bool
     var begin: () -> Void = {}
     var end: () -> Void = {}
+    /// Focus del campo di testo: Invio ed Esc del ritaglio si tolgono mentre si scrive.
+    var textFocus: (Bool) -> Void = { _ in }
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -1028,6 +1053,10 @@ private struct PrecisionAdjustment: View {
                 TextField(title, value: Binding(get: { unit == "×" ? value * 100 : value }, set: { _ = update(unit == "×" ? $0 / 100 : $0, true) }), format: .number.precision(.fractionLength(digits)))
                     .textFieldStyle(.roundedBorder).frame(width: 65).monospacedDigit().labelsHidden()
                     .accessibilityLabel(title)
+                    .focused($fieldFocused)
+                    .onChange(of: fieldFocused) { _, focused in textFocus(focused) }
+                    // Applica chiude la sezione con il campo ancora a fuoco: il focus non torna falso.
+                    .onDisappear { textFocus(false) }
                 Text(unit == "×" ? "%" : unit).foregroundStyle(.secondary).padding(.trailing, 12)
                 Button { _ = update(initial, true) } label: { Image(systemName: "arrow.counterclockwise") }
                     .help(L10n.format("Reimposta %@", title)).accessibilityLabel(L10n.format("Reimposta %@", title))

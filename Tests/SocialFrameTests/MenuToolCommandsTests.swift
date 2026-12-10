@@ -65,6 +65,28 @@ final class MenuToolCommandsTests: XCTestCase {
         XCTAssertEqual(project.viewState.tool, .tools)
     }
 
+    /// Invio nel campo Livella conferma il valore e non applica il ritaglio: il focus del campo
+    /// arriva al menu, che toglie le scorciatoie Invio/Esc finché si scrive.
+    func testTextFieldFocusReachesTheMenuAndPublishesOnlyOnChange() async throws {
+        let model = try await loadedModel()
+        let project = SocialFrameProject(model: model)
+        let tools = project.tools, menu = project.menu
+        XCTAssertFalse(menu.values.editingText)
+        var publishes = 0
+        let counter = menu.objectWillChange.sink { publishes += 1 }
+        defer { counter.cancel() }
+
+        tools.setEditingText(true)
+        tools.setEditingText(true)
+        try await settle()
+        XCTAssertTrue(menu.values.editingText)
+        XCTAssertEqual(publishes, 1, "Lo stesso focus ripetuto non ripubblica i menu")
+
+        tools.setEditingText(false)
+        try await settle()
+        XCTAssertFalse(menu.values.editingText)
+    }
+
     func testCloneCommandsFromTheMenu() async throws {
         let model = try await loadedModel()
         let viewState = EditorViewState()

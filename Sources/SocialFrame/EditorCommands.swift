@@ -19,6 +19,8 @@ final class EditorMenuState: ObservableObject {
         /// Ritaglio e timbro (H-01): i comandi dell'inspector esistono anche nel menu Immagine,
         /// per l'inspector nascosto.
         var cropping = false, hasCropPreview = false
+        /// Un campo di testo dell'inspector ha il focus: Invio ed Esc restano al campo.
+        var editingText = false
         var cloneMode = false, hasCloneSource = false, hasCloneStrokes = false
         /// Guide della destinazione (menu Vista): solo per i formati che le hanno.
         var hasDestinationGuides = false, showDestinationGuides = false
@@ -56,6 +58,7 @@ final class EditorMenuState: ObservableObject {
                gridStyle: model.gridStyle, canRate: model.canRate, rating: model.selectedRating,
                filmstripFilter: model.filmstripFilter, canLocate: model.canLocateSelection,
                cropping: tools.cropping, hasCropPreview: model.cropPreview != nil,
+               editingText: tools.editingText,
                cloneMode: tools.cloneMode, hasCloneSource: tools.cloneSource != nil,
                hasCloneStrokes: !model.edit.cloneStrokes.isEmpty,
                hasDestinationGuides: model.preset.hasDestinationGuides,
@@ -239,14 +242,16 @@ private struct ToolMenuItems: View {
     let disabled: Bool
 
     var body: some View {
-        // Invio ed Esc senza modificatori: come P/X/U (ADR-018) un campo di testo li riceve prima
-        // del menu. Con l'inspector aperto anche i suoi pulsanti Applica/Annulla li usano; il
-        // ritaglio si applica comunque una volta sola (`EditorToolState.applyCrop`).
+        // Invio ed Esc senza modificatori. Con l'inspector aperto anche i suoi pulsanti
+        // Applica/Annulla li usano; il ritaglio si applica comunque una volta sola
+        // (`EditorToolState.applyCrop`). Con il focus in un campo di testo (Livella) le
+        // scorciatoie si tolgono: AppKit le controlla prima del campo, che altrimenti non
+        // riceverebbe Invio per confermare il valore. Le voci restano cliccabili.
         Button("Applica ritaglio", action: tools.applyCrop)
-            .keyboardShortcut(.return, modifiers: [])
+            .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(disabled || !state.cropping || !state.hasCropPreview)
         Button("Annulla ritaglio", action: tools.cancelCrop)
-            .keyboardShortcut(.escape, modifiers: [])
+            .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.escape, modifiers: []))
             .disabled(disabled || !state.cropping)
         Divider()
         Toggle(L10n.text("Strumento clone"), isOn: Binding(get: { state.cloneMode }, set: tools.setCloneMode))

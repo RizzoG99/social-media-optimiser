@@ -395,6 +395,9 @@ final class EditorToolState: ObservableObject {
     @Published var cloneSource: CGPoint?
     @Published var cloneRadius = 0.035
     @Published var cloneTarget = CGPoint(x: 0.5, y: 0.5)
+    /// Un campo di testo dell'inspector ha il focus: Invio ed Esc restano al campo (confermano
+    /// il valore) e non applicano né annullano il ritaglio, dal menu o dai pulsanti.
+    @Published private(set) var editingText = false
 
     init(model: EditorModel, viewState: EditorViewState) {
         self.model = model
@@ -436,6 +439,11 @@ final class EditorToolState: ObservableObject {
         model.applyCrop(bottomOriginCropRect)
         cropping = false
         viewState.tool = .composition
+    }
+
+    /// Focus di un campo di testo dell'inspector; assegna solo valori diversi (i menu osservano).
+    func setEditingText(_ editing: Bool) {
+        if editingText != editing { editingText = editing }
     }
 
     /// Strumento clone dal menu Immagine (H-01): attivarlo porta allo strumento Strumenti, perché
