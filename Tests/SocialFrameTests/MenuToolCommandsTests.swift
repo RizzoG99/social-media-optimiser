@@ -65,8 +65,8 @@ final class MenuToolCommandsTests: XCTestCase {
         XCTAssertEqual(project.viewState.tool, .tools)
     }
 
-    /// Invio nel campo Livella conferma il valore e non applica il ritaglio: il focus del campo
-    /// arriva al menu, che toglie le scorciatoie Invio/Esc finché si scrive.
+    /// Invio nel campo Livella conferma il valore e non applica il ritaglio; ⌘⌫ in un campo non
+    /// toglie la foto: il focus dei campi arriva al menu, che toglie le scorciatoie finché si scrive.
     func testTextFieldFocusReachesTheMenuAndPublishesOnlyOnChange() async throws {
         let model = try await loadedModel()
         let project = SocialFrameProject(model: model)
@@ -75,14 +75,21 @@ final class MenuToolCommandsTests: XCTestCase {
         var publishes = 0
         let counter = menu.objectWillChange.sink { publishes += 1 }
         defer { counter.cancel() }
+        let straighten = UUID(), cloneX = UUID()
 
-        tools.setEditingText(true)
-        tools.setEditingText(true)
+        tools.setTextFocus(true, field: straighten)
+        tools.setTextFocus(true, field: straighten)
         try await settle()
         XCTAssertTrue(menu.values.editingText)
         XCTAssertEqual(publishes, 1, "Lo stesso focus ripetuto non ripubblica i menu")
 
-        tools.setEditingText(false)
+        // Passando a un altro campo il nuovo può segnalarsi prima che il vecchio perda il focus.
+        tools.setTextFocus(true, field: cloneX)
+        tools.setTextFocus(false, field: straighten)
+        try await settle()
+        XCTAssertTrue(menu.values.editingText, "Un campo resta a fuoco: le scorciatoie restano al campo")
+
+        tools.setTextFocus(false, field: cloneX)
         try await settle()
         XCTAssertFalse(menu.values.editingText)
     }

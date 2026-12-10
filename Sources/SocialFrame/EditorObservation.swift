@@ -395,9 +395,12 @@ final class EditorToolState: ObservableObject {
     @Published var cloneSource: CGPoint?
     @Published var cloneRadius = 0.035
     @Published var cloneTarget = CGPoint(x: 0.5, y: 0.5)
-    /// Un campo di testo dell'inspector ha il focus: Invio ed Esc restano al campo (confermano
-    /// il valore) e non applicano né annullano il ritaglio, dal menu o dai pulsanti.
+    /// Un campo di testo dell'inspector ha il focus: Invio, Esc e ⌘⌫ restano al campo (confermano
+    /// il valore, cancellano il testo) e non agiscono su ritaglio o pellicola, dal menu o dai pulsanti.
     @Published private(set) var editingText = false
+    /// Campi con il focus: passando da un campo all'altro il nuovo può segnalarsi prima che il
+    /// vecchio lo perda, quindi non basta l'ultimo valore ricevuto.
+    private var focusedFields: Set<UUID> = []
 
     init(model: EditorModel, viewState: EditorViewState) {
         self.model = model
@@ -442,7 +445,9 @@ final class EditorToolState: ObservableObject {
     }
 
     /// Focus di un campo di testo dell'inspector; assegna solo valori diversi (i menu osservano).
-    func setEditingText(_ editing: Bool) {
+    func setTextFocus(_ focused: Bool, field: UUID) {
+        if focused { focusedFields.insert(field) } else { focusedFields.remove(field) }
+        let editing = !focusedFields.isEmpty
         if editingText != editing { editingText = editing }
     }
 

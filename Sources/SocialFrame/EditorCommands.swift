@@ -223,10 +223,12 @@ struct EditorCommands: Commands {
             // Stesse condizioni del pulsante dell'avviso sul canvas (#39).
             Button("Individua…") { if let id = model.selectedItemID { model.locate(id) } }
                 .disabled(noProject || !state.canLocate)
-            // ⌫ come nella pellicola (H-09): tasto senza ⌘, quindi i campi di testo lo ricevono
-            // prima del menu (ADR-018).
+            // H-09, ADR-018: ⌘⌫ dal menu, ovunque; ⌫ semplice solo con la pellicola a fuoco
+            // (`onDeleteCommand`), legato alla selezione che si vede. Un solo ⌫ sulla foto o nella
+            // sidebar toglieva la foto senza conferma né Annulla. AppKit controlla ⌘⌫ prima di un
+            // campo di testo, dove cancella fino all'inizio della riga: lì la scorciatoia si toglie.
             Button("Rimuovi dal progetto") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
-                .keyboardShortcut(.delete, modifiers: [])
+                .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.delete, modifiers: .command))
                 .disabled(noProject || !state.hasSelection || state.isExporting)
         }
     }

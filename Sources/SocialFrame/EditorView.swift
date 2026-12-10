@@ -850,7 +850,7 @@ struct EditorInspector: View {
     private var straightenAdjustment: some View {
         PrecisionAdjustment(title: L10n.text("Livella"), value: state.straighten, range: EditState.straightenRange, step: 0.1, initial: 0, digits: 1, unit: "°",
                             update: model.setStraighten, begin: model.beginInteraction, end: model.endInteraction,
-                            textFocus: tools.setEditingText)
+                            textFocus: tools.setTextFocus)
     }
 
     @ViewBuilder private var autoLevelControls: some View {
@@ -868,7 +868,7 @@ struct EditorInspector: View {
         Section(L10n.text("Inquadratura")) {
             PrecisionAdjustment(title: L10n.text("Zoom"), value: state.zoom, range: EditState.zoomRange, step: 0.01, initial: 1, digits: 0, unit: "×",
                                 update: model.setZoom, begin: model.beginInteraction, end: model.endInteraction,
-                                textFocus: tools.setEditingText)
+                                textFocus: tools.setTextFocus)
             straightenAdjustment
             autoLevelControls
             DisclosureGroup(L10n.text("Sposta foto")) {
@@ -1021,9 +1021,28 @@ struct EditorInspector: View {
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
                     .accessibilityLabel(L10n.format("%@, coordinata %@ in percentuale", title, axis))
+                    .modifier(TextFocusReport(report: tools.setTextFocus))
                 }
             }
         }
+    }
+}
+
+/// Segnala a `EditorToolState` il focus di un campo di testo dell'inspector: finché si scrive,
+/// le scorciatoie dei menu che il campo usa (↩, ⎋, ⌘⌫) restano al campo, perché AppKit le
+/// controlla prima del campo.
+private struct TextFocusReport: ViewModifier {
+    let report: (Bool, UUID) -> Void
+    @FocusState private var focused: Bool
+    @State private var field = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .onChange(of: focused) { _, value in report(value, field) }
+            // Applica o un cambio di strumento tolgono il campo ancora a fuoco: il focus non
+            // torna falso da solo.
+            .onDisappear { if focused { report(false, field) } }
     }
 }
 
@@ -1041,9 +1060,8 @@ private struct PrecisionAdjustment: View {
     let update: (Double, Bool) -> Bool
     var begin: () -> Void = {}
     var end: () -> Void = {}
-    /// Focus del campo di testo: Invio ed Esc del ritaglio si tolgono mentre si scrive.
-    var textFocus: (Bool) -> Void = { _ in }
-    @FocusState private var fieldFocused: Bool
+    /// Focus del campo di testo: Invio, Esc e ⌘⌫ dei menu si tolgono mentre si scrive.
+    var textFocus: (Bool, UUID) -> Void = { _, _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -1053,10 +1071,7 @@ private struct PrecisionAdjustment: View {
                 TextField(title, value: Binding(get: { unit == "×" ? value * 100 : value }, set: { _ = update(unit == "×" ? $0 / 100 : $0, true) }), format: .number.precision(.fractionLength(digits)))
                     .textFieldStyle(.roundedBorder).frame(width: 65).monospacedDigit().labelsHidden()
                     .accessibilityLabel(title)
-                    .focused($fieldFocused)
-                    .onChange(of: fieldFocused) { _, focused in textFocus(focused) }
-                    // Applica chiude la sezione con il campo ancora a fuoco: il focus non torna falso.
-                    .onDisappear { textFocus(false) }
+                    .modifier(TextFocusReport(report: textFocus))
                 Text(unit == "×" ? "%" : unit).foregroundStyle(.secondary).padding(.trailing, 12)
                 Button { _ = update(initial, true) } label: { Image(systemName: "arrow.counterclockwise") }
                     .help(L10n.format("Reimposta %@", title)).accessibilityLabel(L10n.format("Reimposta %@", title))
