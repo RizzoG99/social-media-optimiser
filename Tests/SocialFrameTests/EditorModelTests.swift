@@ -45,7 +45,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(exported.pixelHeight, model.preset.height)
         XCTAssertEqual(try Data(contentsOf: source), data)
         model.open(source.appendingPathExtension("missing"))
-        XCTAssertTrue(model.showImportChoice, "With a set open, new files ask whether to add or replace")
+        XCTAssertTrue(model.showImportChoice, "With a set open, new files ask whether to add them or start a new project")
         model.addPendingImport()
         for _ in 0..<150 {
             if !model.isLoading && !model.isImporting { break }
@@ -93,7 +93,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(actual.dataProvider?.data as Data?, expected.dataProvider?.data as Data?, "Last frame must match the final slider values")
     }
 
-    func testCropUndoRedoAndNewEditInvalidatesRedo() {
+    func testUndoRedoAndNewEditInvalidatesRedo() {
         let model = EditorModel()
         let original = model.edit
         model.checkpoint()

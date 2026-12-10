@@ -40,6 +40,10 @@ public final class SocialFrameProject: NSDocument {
     private struct WriteState: Sendable {
         /// Fotografia presa sul MainActor per la scrittura asincrona che sta per partire.
         var pending: ProjectWrite?
+        /// Destinazione di una scrittura sicura avviata sul main thread (`writeSafely`): Duplica
+        /// e le scritture sincrone non passano da `canAsynchronouslyWrite`, e `write` riceve solo
+        /// la cartella temporanea.
+        var safeDestination: URL?
         var writer: PackageWriter = SocialFrameProject.systemWriter
         /// Contenuto dell'ultima scrittura riuscita, consumato alla fine del salvataggio.
         var written: (operation: NSDocument.SaveOperationType, content: ProjectSnapshot)?
@@ -77,7 +81,10 @@ public final class SocialFrameProject: NSDocument {
     var loadedModel: EditorModel? { storedModel }
 
     private(set) lazy var viewState = EditorViewState()
-    private(set) lazy var menu = EditorMenuState(model: model)
+    /// Ritaglio e timbro clone, condivisi da canvas, inspector e barra dei menu (H-01): i menu
+    /// leggono solo i valori ripubblicati da `EditorMenuState` (ADR-016).
+    private(set) lazy var tools = EditorToolState(model: model, viewState: viewState)
+    private(set) lazy var menu = EditorMenuState(model: model, tools: tools)
 
     /// Documento con un model già pronto (test).
     init(model: EditorModel) {
@@ -278,6 +285,13 @@ public final class SocialFrameProject: NSDocument {
         model.hostWindow = controller.window
     }
 
+    /// Chiusura del progetto (C-05): import, copia, apertura di una foto, ricerca degli originali
+    /// e anteprima si fermano senza bloccare la chiusura; nessun model creato solo per chiudere.
+    public override func close() {
+        storedModel?.cancelBackgroundWork()
+        super.close()
+    }
+
     // MARK: - Comportamento di sistema
 
     /// Salvataggio automatico, Versioni e domanda alla chiusura di AppKit. L'uscita segue il
@@ -335,6 +349,20 @@ public final class SocialFrameProject: NSDocument {
         return true
     }
 
+    /// Ricorda la destinazione delle scritture sicure avviate sul main thread (Duplica, versioni):
+    /// il percorso relativo degli originali si calcola da lì (C-11), non dal file del progetto.
+    /// Le scritture asincrone hanno già la destinazione da `canAsynchronouslyWrite`.
+    public nonisolated override func writeSafely(to url: URL, ofType typeName: String,
+                                                 for saveOperation: NSDocument.SaveOperationType) throws {
+        guard Thread.isMainThread else {
+            try super.writeSafely(to: url, ofType: typeName, for: saveOperation)
+            return
+        }
+        writeState.withLock { $0.safeDestination = url }
+        defer { writeState.withLock { $0.safeDestination = nil } }
+        try super.writeSafely(to: url, ofType: typeName, for: saveOperation)
+    }
+
     /// Scrive il pacchetto. Sul MainActor (Duplica, versioni, ogni scrittura sincrona) prende una
     /// fotografia nuova; fuori usa quella appena presa da `canAsynchronouslyWrite` e la consuma,
     /// così non può mai servire una seconda volta. Subito dopo sblocca l'interfaccia: codifica e
@@ -342,14 +370,14 @@ public final class SocialFrameProject: NSDocument {
     public nonisolated override func write(to url: URL, ofType typeName: String,
                                            for saveOperation: NSDocument.SaveOperationType,
                                            originalContentsURL absoluteOriginalContentsURL: URL?) throws {
-        let (pending, writer) = writeState.withLock { state in
-            defer { state.pending = nil }
-            return (state.pending, state.writer)
+        let (pending, safeDestination, writer) = writeState.withLock { state in
+            defer { state.pending = nil; state.safeDestination = nil }
+            return (state.pending, state.safeDestination, state.writer)
         }
         let write: ProjectWrite
         if Thread.isMainThread {
             write = MainActor.assumeIsolated {
-                takeWriteSnapshot(destination: pending?.destination ?? fileURL)
+                takeWriteSnapshot(destination: safeDestination ?? pending?.destination ?? fileURL)
             }
         } else if let pending {
             write = pending
@@ -384,7 +412,7 @@ final class ProjectWindowController: NSWindowController {
         let model = project.model
         // La dimensione minima data dal window controller viene azzerata dal bridging: la
         // decide la vista, con `sizingOptions` (#42).
-        let root = EditorView(model: model, viewState: project.viewState)
+        let root = EditorView(model: model, viewState: project.viewState, tools: project.tools)
             .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = [.toolbars]

@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import SocialCore
 import os
+import Accessibility
 
 /// Punti di interesse per Instruments (Time Profiler, SwiftUI): eventi di trascinamento,
 /// fotogrammi mostrati, miniature della pellicola e cambio foto. Costo trascurabile senza registrazione.
@@ -25,7 +26,7 @@ final class EditorModel: ObservableObject {
     private var cropBase: EditState?
     private var cropRevision = 0
     var minimumCropSide: CGFloat { minimumSide(for: cropBase ?? edit) }
-    private func minimumSide(for base: EditState) -> CGFloat { CGFloat(base.zoom / 8) }
+    private func minimumSide(for base: EditState) -> CGFloat { CGFloat(base.zoom / EditState.zoomRange.upperBound) }
     @Published var fullResolutionPreview = false { didSet { if oldValue != fullResolutionPreview { requestPreview() } } }
     @Published var errorMessage: String?
     @Published var status = L10n.text("Tutto sul tuo Mac. I tuoi originali restano intatti.")
@@ -59,7 +60,6 @@ final class EditorModel: ObservableObject {
     @Published var showExportConflicts = false
     @Published private(set) var pendingExportAll: PendingExportAll?
     @Published private(set) var documentGeneration = 0
-    var showGrid: Bool { gridStyle != .none }
     @Published private(set) var isAutoLeveling = false
     @Published private(set) var autoLevelMessage: String?
     private let estimateLevel: (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion?
@@ -85,6 +85,13 @@ final class EditorModel: ObservableObject {
     var onNewProject: ((_ urls: [URL], _ copy: Bool) -> Void)?
     /// Originali degli altri progetti aperti: l'export non li sovrascrive mai (#37).
     var otherProjectOriginals: (() -> [URL])?
+    /// Annuncio VoiceOver dell'esito di export, import (anche dopo una copia) e Autolivella
+    /// (A-03): solo esiti, mai avanzamenti come "Copia n di m". Gli errori arrivano già con
+    /// l'avviso. Iniettabile per i test.
+    var announce: @MainActor (String) -> Void = { text in
+        // macOS 14+, come il deployment target (Accessibility.framework, verificato nell'SDK).
+        AccessibilityNotification.Announcement(text).post()
+    }
 
     init(estimateLevel: @escaping (ImageDocument, Preset, EditState) async throws -> AutoLevelSuggestion? = { document, preset, edit in
         try await Task.detached(priority: .userInitiated) {
@@ -217,10 +224,25 @@ final class EditorModel: ObservableObject {
         resolveOriginals(requests, activeID: active.id)
     }
 
+    /// Chiusura del progetto (C-05): ferma import, copia, apertura di una foto, ricerca degli
+    /// originali e anteprima, senza aspettarli. Cambia la generazione come `restore`, così una
+    /// copia cancellata non è scambiata per Interrompi e non importa nel model orfano. Un export
+    /// in corso finisce: il file scritto è valido e il model resta in memoria solo fino ad allora.
+    func cancelBackgroundWork() {
+        restoreGeneration += 1
+        importTask?.cancel(); importTask = nil
+        copyTask?.cancel(); copyTask = nil
+        selectTask?.cancel(); selectTask = nil
+        resolveTask?.cancel(); resolveTask = nil
+        // Il worker dell'anteprima si azzera da sé nel suo `defer` (ADR-008).
+        previewTask?.cancel()
+    }
+
     // MARK: - Originali alla riapertura (#37)
 
     private var resolveTask: Task<Void, Never>?
-    /// Cresce a ogni `restore`: i risultati di una ricerca precedente si scartano.
+    /// Cresce a ogni `restore` e alla chiusura del progetto: i risultati di una ricerca, una
+    /// copia o un export precedenti si scartano.
     private var restoreGeneration = 0
 
     /// Cerca gli originali fuori dal MainActor: prima quello della foto attiva, che poi si apre,
@@ -519,17 +541,17 @@ final class EditorModel: ObservableObject {
         guard !urls.isEmpty, !isCopying else { return }
         cancelPendingImport()
         pendingCopy = copy && offersCopy(urls)
-        proceedImport(urls, mode: .append)
+        proceedImport(urls)
     }
 
-    /// Ultimo passo prima dell'import: con la spunta chiede la cartella e copia.
-    private func proceedImport(_ urls: [URL], mode: ImportMode) {
-        guard pendingCopy else { startImport(urls, mode: mode); return }
+    /// Ultimo passo prima dell'import in questo progetto: con la spunta chiede la cartella e copia.
+    private func proceedImport(_ urls: [URL]) {
+        guard pendingCopy else { startImport(urls); return }
         pendingCopy = false
         let initial = initialCopyFolder
         let completion: (URL?) -> Void = { [weak self] folder in
             guard let self else { return }
-            if let folder { self.copyImport(urls, to: folder, mode: mode) } else { self.cancelPendingImport() }
+            if let folder { self.copyImport(urls, to: folder) } else { self.cancelPendingImport() }
         }
         if let copyFolderPicker {
             copyFolderPicker(initial, completion)
@@ -579,10 +601,11 @@ final class EditorModel: ObservableObject {
     }
 
     /// Copia nella cartella i file che stanno su un disco esterno o rimovibile, poi importa le
-    /// copie (e gli altri file dalla loro posizione) con il modo scelto. Mai sovrascritture; i
-    /// file identici già presenti si riusano. Fuori dal MainActor, interrompibile tra un file e
+    /// copie (e gli altri file dalla loro posizione) in questo progetto: con Nuovo progetto la
+    /// copia avviene nel progetto nuovo (`importIntoNewProject`). Mai sovrascritture; i file
+    /// identici già presenti si riusano. Fuori dal MainActor, interrompibile tra un file e
     /// l'altro: le copie complete entrano comunque nel set.
-    func copyImport(_ urls: [URL], to folder: URL, mode: ImportMode) {
+    func copyImport(_ urls: [URL], to folder: URL) {
         guard !isCopying else { return }
         importTask?.cancel()
         pendingImportURLs = []
@@ -591,6 +614,10 @@ final class EditorModel: ObservableObject {
         isCopying = true
         status = L10n.text("Preparazione della copia…")
         let environment = importEnvironment
+        // Ripristina (`restore`) e la chiusura del progetto cambiano la generazione: la copia
+        // esce dopo il primo `await` senza toccare il progetto ripristinato, nemmeno `copyTask`
+        // o `isCopying`, che potrebbero già essere di una copia nuova. Interrompi la lascia uguale.
+        let generation = restoreGeneration
         copyTask = Task {
             let preparation = await Task.detached(priority: .userInitiated) { () -> CopyPreparation in
                 let files = PhotoImport.expand(urls)
@@ -608,7 +635,7 @@ final class EditorModel: ObservableObject {
                     // Oltre il limite di F-01 il file non si aprirebbe: non si copia.
                     guard case .copy(let source, _) = entry,
                           let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
-                          size > 512_000_000 else { return true }
+                          size > ImageDocument.maxFileBytes else { return true }
                     tooLarge.append(source.lastPathComponent)
                     return false
                 }
@@ -621,6 +648,7 @@ final class EditorModel: ObservableObject {
                 }
                 return .ready(plan, tooLarge: tooLarge)
             }.value
+            guard generation == restoreGeneration else { return }
             let entries: [CopyPlan.Entry], tooLarge: [String]
             switch preparation {
             case .ready(let plan, let large): entries = plan; tooLarge = large
@@ -640,6 +668,7 @@ final class EditorModel: ObservableObject {
             var copied = 0, interrupted = false
             for entry in entries {
                 guard case .copy(let source, let destination) = entry else { imported.append(entry.importedURL); continue }
+                guard generation == restoreGeneration else { return }
                 if Task.isCancelled { interrupted = true; break }
                 status = L10n.format("Copia %d di %d…", copied + 1, total)
                 do {
@@ -648,9 +677,11 @@ final class EditorModel: ObservableObject {
                         defer { if access { source.stopAccessingSecurityScopedResource() } }
                         return try CopyPlan.perform(source, to: destination, using: environment.copyFile)
                     }.value
+                    guard generation == restoreGeneration else { return }
                     imported.append(result)
                     copied += 1
                 } catch {
+                    guard generation == restoreGeneration else { return }
                     failures.append((name: source.lastPathComponent, message: error.localizedDescription))
                 }
             }
@@ -663,7 +694,7 @@ final class EditorModel: ObservableObject {
                         + failures.map { $0.name + ": " + $0.message }.joined(separator: "\n")))
                 return
             }
-            startImport(imported, mode: mode, earlierFailures: failures, note: note)
+            startImport(imported, earlierFailures: failures, note: note)
         }
     }
 
@@ -686,13 +717,14 @@ final class EditorModel: ObservableObject {
     struct PendingExportAll {
         let folder: URL
         let conflictCount: Int
-        let afterSuccess: (() -> Void)?
     }
     @Published private var undoStack: [Snapshot] = []
     @Published private var redoStack: [Snapshot] = []
     @Published private var preservedSnapshot: Snapshot?
     @Published private var exportedSnapshot: Snapshot?
-    /// La foto aperta ha modifiche non esportate (badge della pellicola, conferma di rimozione).
+    /// La foto aperta ha modifiche non esportate né importate. Badge e conferma di Rimuovi passano
+    /// da `photoStatus(of:)`; questa forma breve resta per i test di import ed export
+    /// (`UXRegressionTests`), che controllano lo stesso `preservedSnapshot`.
     var hasUnexportedChanges: Bool {
         document != nil && Snapshot(edit: edit, preset: preset) != preservedSnapshot
     }
@@ -718,7 +750,8 @@ final class EditorModel: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.prompt = L10n.text("Apri")
+        // Il pulsante nomina il compito (H-15, HIG File management).
+        panel.prompt = L10n.text("Importa")
         panel.message = L10n.text("Scegli una o più foto, oppure una cartella.")
         present(panel) { [weak self] response in
             if response == .OK { self?.route(panel.urls) }
@@ -753,7 +786,7 @@ final class EditorModel: ObservableObject {
         }
         pendingCopy = false
         if items.isEmpty {
-            startImport(urls, mode: .append)
+            startImport(urls)
         } else {
             pendingImportURLs = urls
             showImportChoice = true
@@ -764,7 +797,7 @@ final class EditorModel: ObservableObject {
         let urls = pendingImportURLs
         guard !urls.isEmpty else { return }
         showImportChoice = false
-        proceedImport(urls, mode: .append)
+        proceedImport(urls)
     }
 
     /// Nuovo progetto (ADR-022): le foto scelte vanno in un progetto nuovo, con la spunta di copia
@@ -785,11 +818,9 @@ final class EditorModel: ObservableObject {
     }
 
     /// Decodifica i file uno alla volta fuori dal MainActor: aggiunge al progetto quelli
-    /// leggibili con la loro miniatura e attiva il primo. Con `.newProject` (dopo una copia
-    /// richiesta dal progetto di partenza) le foto vanno al nuovo progetto tramite `onNewProject`.
-    private func startImport(_ urls: [URL], mode: ImportMode,
+    /// leggibili con la loro miniatura e attiva il primo.
+    private func startImport(_ urls: [URL],
                              earlierFailures: [(name: String, message: String)] = [], note: String? = nil) {
-        guard mode == .append else { onNewProject?(urls, false); return }
         importTask?.cancel()
         pendingImportURLs = []
         showImportChoice = false
@@ -849,7 +880,9 @@ final class EditorModel: ObservableObject {
                 }
             }
             isImporting = false
-            if !activated { isLoading = false }
+            // Una foto scelta nella pellicola durante l'import si sta ancora aprendo: il suo
+            // `load` azzera `isLoading`, altrimenti `canEdit` tornerebbe vero sulla foto lasciata.
+            if !activated, selectTask == nil { isLoading = false }
             if files.isEmpty {
                 errorMessage = L10n.text("Nessuna immagine trovata.")
             } else if files.count == 1, earlierFailures.isEmpty, let failure = failures.first {
@@ -865,6 +898,9 @@ final class EditorModel: ObservableObject {
                 status = L10n.format("Foto nel progetto: %d · aggiunte: %d", items.count, added)
             }
             if let note { status += " · " + note }
+            // Con una sola foto aperta l'esito è la foto stessa sul canvas; senza foto aggiunte un
+            // errore arriva già con l'avviso.
+            if added > 0 ? (items.count > 1 || note != nil) : errorMessage == nil { announce(status) }
         }
     }
 
@@ -1096,11 +1132,14 @@ final class EditorModel: ObservableObject {
         let key = VolumeKey(volume)
         bumpVolume(key)
         var name: String?
-        for index in items.indices where self.item(items[index], isOn: key) {
-            let volumeName = items[index].origin?.volumeName ?? volume.lastPathComponent
-            items[index].availability = .volumeEjected(name: volumeName)
+        var updated = items
+        for index in updated.indices where self.item(updated[index], isOn: key) {
+            let volumeName = updated[index].origin?.volumeName ?? volume.lastPathComponent
+            updated[index].availability = .volumeEjected(name: volumeName)
             name = volumeName
         }
+        // Una sola assegnazione: `items` si pubblica una volta per evento (ADR-016).
+        if name != nil { items = updated }
         guard let name, let index = selectedIndex, self.item(items[index], isOn: key) else { return }
         status = document != nil
             ? L10n.format("«%@» espulso: la foto aperta resta modificabile finché non cambi foto.", name)
@@ -1138,16 +1177,17 @@ final class EditorModel: ObservableObject {
                 }
             }.value
             guard volumeEvents[key] == event else { return }
-            var reopen = false
+            var reopen = false, changed = false
             var refreshed: [PhotoItem.ID] = []
-            defer { if !refreshed.isEmpty { onReferencesRefreshed?(refreshed, true) } }
+            var updated = items
             for (id, expected, availability, url, current) in results {
-                guard let index = items.firstIndex(where: { $0.id == id }), items[index].origin == expected,
-                      !items[index].availability.isAvailable else { continue }
-                items[index].availability = availability
+                guard let index = updated.firstIndex(where: { $0.id == id }), updated[index].origin == expected,
+                      !updated[index].availability.isAvailable else { continue }
+                updated[index].availability = availability
+                changed = true
                 if let url, let current {
-                    items[index].url = url
-                    items[index].origin = current
+                    updated[index].url = url
+                    updated[index].origin = current
                     refreshed.append(id)
                     if id == selectedItemID {
                         sourceURL = url
@@ -1155,6 +1195,9 @@ final class EditorModel: ObservableObject {
                     }
                 }
             }
+            // Una sola assegnazione: `items` si pubblica una volta per evento (ADR-016).
+            if changed { items = updated }
+            if !refreshed.isEmpty { onReferencesRefreshed?(refreshed, true) }
             if reopen, let index = selectedIndex { load(items[index]) }
         }
     }
@@ -1164,21 +1207,25 @@ final class EditorModel: ObservableObject {
         let key = VolumeKey(old)
         bumpVolume(key); bumpVolume(VolumeKey(new))
         var refreshed: [PhotoItem.ID] = []
-        defer { if !refreshed.isEmpty { onReferencesRefreshed?(refreshed, true) } }
-        for index in items.indices where item(items[index], isOn: key) {
-            refreshed.append(items[index].id)
-            if var origin = items[index].origin {
+        var updated = items
+        for index in updated.indices where item(updated[index], isOn: key) {
+            refreshed.append(updated[index].id)
+            if var origin = updated[index].origin {
                 let moved = origin.fileURL(onVolume: new)
                 origin.volumeURL = new
                 origin.volumeName = new.lastPathComponent
-                items[index].origin = origin
-                if let moved { items[index].url = moved }
+                updated[index].origin = origin
+                if let moved { updated[index].url = moved }
             } else {
-                let tail = items[index].url.standardizedFileURL.pathComponents.dropFirst(key.components.count)
-                items[index].url = tail.reduce(new) { $0.appendingPathComponent($1) }
+                let tail = updated[index].url.standardizedFileURL.pathComponents.dropFirst(key.components.count)
+                updated[index].url = tail.reduce(new) { $0.appendingPathComponent($1) }
             }
-            if items[index].id == selectedItemID { sourceURL = items[index].url }
+            if updated[index].id == selectedItemID { sourceURL = updated[index].url }
         }
+        guard !refreshed.isEmpty else { return }
+        // Una sola assegnazione: `items` si pubblica una volta per evento (ADR-016).
+        items = updated
+        onReferencesRefreshed?(refreshed, true)
     }
 
     private func clearEditor() {
@@ -1243,7 +1290,10 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Passo di cronologia prima di una modifica. Come ogni comando del model non agisce su una
+    /// foto non modificabile (F-16, ADR-020): un gesto su una miniatura non svuota il Ripristina.
     func checkpoint() {
+        guard canEdit else { return }
         let snapshot = Snapshot(edit: edit, preset: preset)
         if undoStack.last != snapshot { undoStack.append(snapshot) }
         if undoStack.count > 100 { undoStack.removeFirst() }
@@ -1346,11 +1396,15 @@ final class EditorModel: ObservableObject {
     func reset() { guard canEdit else { return }; checkpoint(); edit = EditState() }
     func rotate() { guard canEdit else { return }; checkpoint(); clearCloneStrokes(); edit.quarterTurns = (edit.quarterTurns + 1) % 4 }
 
+    /// Zoom limitato a 1…8, con `canEdit` (`applyGeometry`). Il pizzico lo chiama a ogni evento
+    /// con `recordUndo: false`, dopo `beginInteraction(); checkpoint(); clearCloneStrokes()`
+    /// all'inizio del gesto, e chiude con `endInteraction()`: un solo passo di cronologia, nessun
+    /// debounce (ADR-008).
     @discardableResult
     func setZoom(_ value: Double, recordUndo: Bool = true) -> Bool {
         guard value.isFinite else { return false }
         var adjusted = edit
-        adjusted.zoom = min(8, max(1, value))
+        adjusted.zoom = EditState.zoomRange.clamping(value)
         return applyGeometry(adjusted, recordUndo: recordUndo)
     }
 
@@ -1358,7 +1412,7 @@ final class EditorModel: ObservableObject {
     func setStraighten(_ value: Double, recordUndo: Bool = true) -> Bool {
         guard value.isFinite else { return false }
         var adjusted = edit
-        adjusted.straightenDegrees = min(45, max(-45, value))
+        adjusted.straightenDegrees = EditState.straightenRange.clamping(value)
         return applyGeometry(adjusted, recordUndo: recordUndo)
     }
 
@@ -1409,17 +1463,17 @@ final class EditorModel: ObservableObject {
             do {
                 let suggestion = try await estimateLevel(document, preset, edit)
                 guard self.document === document, revision == requestedRevision, !isLoading else {
-                    autoLevelMessage = L10n.text("Inquadratura cambiata: ripeti l’autolivellamento.")
+                    finishAutoLevel(L10n.text("Inquadratura cambiata: ripeti l’autolivellamento."))
                     return
                 }
                 guard let suggestion, suggestion.straightenDegrees.isFinite,
-                      (-45...45).contains(suggestion.straightenDegrees),
+                      EditState.straightenRange.contains(suggestion.straightenDegrees),
                       suggestion.confidence.isFinite, suggestion.confidence >= 0.6 else {
-                    autoLevelMessage = L10n.text("Orizzonte non riconosciuto con sufficiente affidabilità. Usa Livella.")
+                    finishAutoLevel(L10n.text("Orizzonte non riconosciuto con sufficiente affidabilità. Usa Livella."))
                     return
                 }
                 guard abs(suggestion.straightenDegrees - self.edit.straightenDegrees) >= 0.05 else {
-                    autoLevelMessage = L10n.text("L’immagine risulta già livellata.")
+                    finishAutoLevel(L10n.text("L’immagine risulta già livellata."))
                     return
                 }
                 checkpoint()
@@ -1427,12 +1481,18 @@ final class EditorModel: ObservableObject {
                 adjusted.cloneStrokes = []
                 adjusted.straightenDegrees = suggestion.straightenDegrees
                 self.edit = adjusted
-                autoLevelMessage = L10n.format("Livellamento applicato: %.1f°. Puoi annullare con ⌘Z.", suggestion.straightenDegrees)
+                finishAutoLevel(L10n.format("Livellamento applicato: %.1f°. Puoi annullare con ⌘Z.", suggestion.straightenDegrees))
             } catch {
                 guard self.document === document, revision == requestedRevision else { return }
-                autoLevelMessage = L10n.text("Analisi non disponibile. Usa Livella per la correzione manuale.")
+                finishAutoLevel(L10n.text("Analisi non disponibile. Usa Livella per la correzione manuale."))
             }
         }
+    }
+
+    /// Esito di Autolivella: nell'inspector e annunciato a VoiceOver (A-03).
+    private func finishAutoLevel(_ message: String) {
+        autoLevelMessage = message
+        announce(message)
     }
 
     func requestPreview() {
@@ -1452,7 +1512,8 @@ final class EditorModel: ObservableObject {
                 previewTask = nil; isRendering = false; progress.cancel()
                 if showsRenderProgress { showsRenderProgress = false }
             }
-            while let document = self.document {
+            // Cancellato solo alla chiusura del progetto (`cancelBackgroundWork`), mai per un fotogramma.
+            while !Task.isCancelled, let document = self.document {
                 let requestedRevision = revision
                 let preset = self.preset, edit = self.edit, renderer = renderer
                 let maxPixelSize: Int? = fullResolutionPreview ? nil : 1400
@@ -1533,7 +1594,7 @@ final class EditorModel: ObservableObject {
         showExportPanel()
     }
 
-    private func showExportPanel(afterSuccess: (() -> Void)? = nil) {
+    private func showExportPanel() {
         guard document != nil, !isExporting, !isLoading else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = png ? [.png] : [.jpeg]
@@ -1541,11 +1602,11 @@ final class EditorModel: ObservableObject {
         panel.nameFieldStringValue = "\(name)-\(preset.id).\(png ? "png" : "jpg")"
         panel.prompt = L10n.text("Esporta")
         present(panel) { [weak self] response in
-            if response == .OK, let url = panel.url { self?.export(to: url, afterSuccess: afterSuccess) }
+            if response == .OK, let url = panel.url { self?.export(to: url) }
         }
     }
 
-    func export(to url: URL, afterSuccess: (() -> Void)? = nil) {
+    func export(to url: URL) {
         guard let document, !isExporting, !isLoading else { return }
         if protectedOriginals.contains(ExportPlan.fileKey(url)) {
             errorMessage = L10n.text("Scegli un nome diverso: l’originale deve restare intatto.")
@@ -1553,23 +1614,25 @@ final class EditorModel: ObservableObject {
         }
         let preset = preset, edit = edit, renderer = renderer, itemID = selectedItemID
         let format: ExportFormat = png ? .png : .jpeg(quality: jpegQuality)
+        let generation = restoreGeneration
         isExporting = true
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try renderer.export(document: document, preset: preset, edit: edit, format: format, to: url)
                 }.value
-                if let itemID {
-                    markExported(itemID, Snapshot(edit: edit, preset: preset))
-                } else if self.document === document {
-                    preservedSnapshot = Snapshot(edit: edit, preset: preset)
-                    exportedSnapshot = preservedSnapshot
-                    persistentStateDidChange()
-                }
+                // Dopo Ripristina il file esportato resta valido, ma lo stato di prima non si
+                // assegna al progetto ripristinato e non lo segna come modificato.
+                // Con un documento caricato la foto attiva è sempre selezionata.
+                // Anche esito e annuncio appartengono al progetto di prima: non compaiono in quello
+                // ripristinato né in un progetto chiuso.
+                guard generation == restoreGeneration else { isExporting = false; return }
+                if let itemID { markExported(itemID, Snapshot(edit: edit, preset: preset)) }
                 status = L10n.format("Esportato %@ · %@", url.lastPathComponent, preset.sizeDescription)
-                isExporting = false
-                afterSuccess?()
-            } catch { errorMessage = error.localizedDescription }
+                announce(status)
+            } catch {
+                if generation == restoreGeneration { errorMessage = error.localizedDescription }
+            }
             isExporting = false
         }
     }
@@ -1610,7 +1673,7 @@ final class EditorModel: ObservableObject {
 
     func exportAll() { chooseExportFolder() }
 
-    private func chooseExportFolder(afterSuccess: (() -> Void)? = nil) {
+    private func chooseExportFolder() {
         guard canExportAll else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1623,7 +1686,7 @@ final class EditorModel: ObservableObject {
         if plan.skipped > 0 { panel.message += " " + L10n.format("%d foto “Non mi piace” saltate.", plan.skipped) }
         if plan.unavailable > 0 { panel.message += " " + L10n.format("%d foto non disponibili saltate.", plan.unavailable) }
         present(panel) { [weak self] response in
-            if response == .OK, let url = panel.url { self?.exportAll(to: url, afterSuccess: afterSuccess) }
+            if response == .OK, let url = panel.url { self?.exportAll(to: url) }
         }
     }
 
@@ -1642,14 +1705,14 @@ final class EditorModel: ObservableObject {
 
     /// Esporta tutte le foto nella cartella. Senza `resolution`, se esistono già file
     /// con gli stessi nomi chiede una sola volta se sostituirli o mantenerli entrambi.
-    func exportAll(to folder: URL, resolution: ExportConflictResolution? = nil, afterSuccess: (() -> Void)? = nil) {
+    func exportAll(to folder: URL, resolution: ExportConflictResolution? = nil) {
         guard canExportAll else { return }
         let fileExists = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }
         if resolution == nil {
             let conflicts = ExportPlan.conflictCount(for: exportRequests, in: folder, fileExtension: exportExtension,
                                                      protected: protectedOriginals, fileExists: fileExists)
             if conflicts > 0 {
-                pendingExportAll = PendingExportAll(folder: folder, conflictCount: conflicts, afterSuccess: afterSuccess)
+                pendingExportAll = PendingExportAll(folder: folder, conflictCount: conflicts)
                 showExportConflicts = true
                 return
             }
@@ -1668,6 +1731,7 @@ final class EditorModel: ObservableObject {
         let originals = originalURLs
         let format: ExportFormat = png ? .png : .jpeg(quality: jpegQuality)
         let renderer = renderer
+        let generation = restoreGeneration
         isExporting = true
         Task {
             var failures: [String] = []
@@ -1694,11 +1758,12 @@ final class EditorModel: ObservableObject {
                         let document = try loaded ?? ImageDocument(url: source)
                         try renderer.export(document: document, preset: preset, edit: edit, format: format, to: destination)
                     }.value
-                    markExported(job.item.id, Snapshot(edit: edit, preset: preset))
+                    // Dopo Ripristina le copie restano valide ma non segnano il progetto ripristinato.
+                    if generation == restoreGeneration { markExported(job.item.id, Snapshot(edit: edit, preset: preset)) }
                     exported += 1
                 } catch let error as UnavailableOriginal {
                     // Volume espulso durante l'export: la foto resta protetta, non è un errore.
-                    if let index = items.firstIndex(where: { $0.id == job.item.id }) {
+                    if generation == restoreGeneration, let index = items.firstIndex(where: { $0.id == job.item.id }) {
                         items[index].availability = error.availability
                     }
                     unavailable += 1
@@ -1707,12 +1772,13 @@ final class EditorModel: ObservableObject {
                 }
             }
             isExporting = false
+            // Le copie restano valide; il riepilogo e gli errori sono del progetto di prima.
+            guard generation == restoreGeneration else { return }
             status = L10n.format("Esportate %d foto su %d in %@", exported, jobs.count, folder.lastPathComponent)
             if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
             if unavailable > 0 { status += " · " + L10n.format("%d foto non disponibili saltate.", unavailable) }
-            if failures.isEmpty {
-                afterSuccess?()
-            } else {
+            announce(status)
+            if !failures.isEmpty {
                 errorMessage = L10n.format("%d foto non esportate:", failures.count) + "\n" + failures.joined(separator: "\n")
             }
         }
@@ -1722,7 +1788,7 @@ final class EditorModel: ObservableObject {
         showExportConflicts = false
         guard let pending = pendingExportAll else { return }
         pendingExportAll = nil
-        exportAll(to: pending.folder, resolution: resolution, afterSuccess: pending.afterSuccess)
+        exportAll(to: pending.folder, resolution: resolution)
     }
 
     func cancelExportAll() {

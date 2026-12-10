@@ -11,22 +11,9 @@ import SocialCore
 @MainActor
 final class ObservationRegressionTests: XCTestCase {
     private func fixture(width: Int, height: Int, gray: Int32) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                      bytesPerRow: 0, bitsPerPixel: 0)!
-        memset(bitmap.bitmapData!, gray, bitmap.bytesPerRow * height)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        let url = try writeTestPNG(to: temporaryPNGURL(), width: width, height: height, gray: gray)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(5)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("Condizione non raggiunta in tempo") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     private func loadedModel(files: Int = 1) async throws -> EditorModel {

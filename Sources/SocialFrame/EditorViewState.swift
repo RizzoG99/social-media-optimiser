@@ -128,6 +128,9 @@ extension Preset {
     /// resta nella sidebar e nell'inspector: accanto al selettore centrale lo spazio
     /// del sottotitolo è stretto e i pixel non devono essere troncati.
     var windowSubtitle: String { localizedName + " · " + pixelSize }
+    /// Guide della destinazione disegnate sul canvas: area sicura del banner YouTube e cerchio
+    /// dei profili. Decide la sezione Guide dell'inspector e la voce del menu Vista.
+    var hasDestinationGuides: Bool { id == "youtube-banner" || id.hasSuffix("-profile") }
     /// Simbolo SF che richiama il rapporto d'aspetto nella sidebar.
     var aspectSymbol: String {
         if id.hasSuffix("-profile") { return "person.crop.circle" }

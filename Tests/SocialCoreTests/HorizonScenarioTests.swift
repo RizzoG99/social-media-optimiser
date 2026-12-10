@@ -11,9 +11,11 @@ final class HorizonScenarioTests: XCTestCase {
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        pixels.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
         func edge(at x: Int) -> Int {
             let range = (height / 4)..<(height * 3 / 4)
             return range.max { a, b in

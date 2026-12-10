@@ -10,12 +10,7 @@ import SocialCore
 @MainActor
 final class PanResponsivenessTests: XCTestCase {
     private func loadedModel() async throws -> EditorModel {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 300, bitsPerSample: 8,
-                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                      bytesPerRow: 0, bitsPerPixel: 0)!
-        memset(bitmap.bitmapData!, 120, bitmap.bytesPerRow * 300)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        let url = try writeTestPNG(to: temporaryPNGURL(), width: 400, height: 300, gray: 120)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let model = EditorModel()
         model.open(url)

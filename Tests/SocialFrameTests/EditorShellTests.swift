@@ -51,7 +51,7 @@ final class EditorShellTests: XCTestCase {
         }
     }
 
-    /// Il titolo è il nome del progetto (ProjectWindowTests); il sottotitolo dice foto e formato.
+    /// Il titolo è il nome del progetto (`MultiProjectTests.testWindowTitleIsTheProjectNameAndNeverThePhoto`); il sottotitolo dice foto e formato.
     func testWindowSubtitleCarriesPhotoFormatAndPixels() async throws {
         let model = EditorModel()
         XCTAssertEqual(model.windowSubtitle, L10n.text("Nessuna foto"))

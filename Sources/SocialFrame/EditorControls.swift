@@ -186,7 +186,19 @@ struct CropOverlay: View {
                     guard let o = moveOrigin else { return }
                     rect = CropSelectionGeometry.moved(o, dx: v.translation.width / s.width, dy: v.translation.height / s.height)
                 }.onEnded { _ in moveOrigin = nil })
+                // A-02: dimensione e centro come valore; regolabile con VoiceOver attorno al centro.
+                .accessibilityElement()
                 .accessibilityLabel(Text("Selezione ritaglio"))
+                .accessibilityValue(Text(selectionDescription))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: resizeSelection(by: 0.01)
+                    case .decrement: resizeSelection(by: -0.01)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction(named: Text("Ingrandisci selezione")) { resizeSelection(by: 0.01) }
+                .accessibilityAction(named: Text("Riduci selezione")) { resizeSelection(by: -0.01) }
             Rectangle().stroke(.white, lineWidth: 1)
                 .frame(width: rect.width * s.width, height: rect.height * s.height)
                 .position(x: rect.midX * s.width, y: rect.midY * s.height).allowsHitTesting(false)
@@ -210,9 +222,26 @@ struct CropOverlay: View {
                     .canvasCursor(.resize(x: x, y: y))
                     .position(x: (rect.minX + x * rect.width) * s.width, y: (rect.minY + y * rect.height) * s.height)
                     .gesture(resize(x: x, y: y, in: s))
-                    .accessibilityLabel(Text("Maniglia ritaglio"))
+                    .accessibilityLabel(Text(Self.handleName(index)))
             }
         }
+    }
+
+    /// Nomi distinti delle 8 maniglie (A-02), nell'ordine di disegno: dall'angolo in alto a
+    /// sinistra in senso orario.
+    static func handleName(_ index: Int) -> String {
+        let names = ["Maniglia in alto a sinistra", "Maniglia in alto", "Maniglia in alto a destra", "Maniglia a destra",
+                     "Maniglia in basso a destra", "Maniglia in basso", "Maniglia in basso a sinistra", "Maniglia a sinistra"]
+        return L10n.text(names[index])
+    }
+
+    private var selectionDescription: String {
+        L10n.format("Lato %d%% del contesto, centro %d%%, %d%%",
+                    Int((rect.width * 100).rounded()), Int((rect.midX * 100).rounded()), Int((rect.midY * 100).rounded()))
+    }
+
+    private func resizeSelection(by delta: CGFloat) {
+        rect = CropSelectionGeometry.resized(rect, by: delta, minimum: minimum)
     }
 
     private func resize(x: CGFloat, y: CGFloat, in s: CGSize) -> some Gesture {

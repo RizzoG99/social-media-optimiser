@@ -395,6 +395,12 @@ final class EditorToolState: ObservableObject {
     @Published var cloneSource: CGPoint?
     @Published var cloneRadius = 0.035
     @Published var cloneTarget = CGPoint(x: 0.5, y: 0.5)
+    /// Un campo di testo dell'inspector ha il focus: Invio, Esc e ⌘⌫ restano al campo (confermano
+    /// il valore, cancellano il testo) e non agiscono su ritaglio o pellicola, dal menu o dai pulsanti.
+    @Published private(set) var editingText = false
+    /// Campi con il focus: passando da un campo all'altro il nuovo può segnalarsi prima che il
+    /// vecchio lo perda, quindi non basta l'ultimo valore ricevuto.
+    private var focusedFields: Set<UUID> = []
 
     init(model: EditorModel, viewState: EditorViewState) {
         self.model = model
@@ -422,16 +428,50 @@ final class EditorToolState: ObservableObject {
         cropping = true
     }
 
+    // Invio ed Esc arrivano dal menu Immagine e, con l'inspector aperto, anche dai suoi pulsanti
+    // predefiniti (H-01): fuori dal ritaglio non fanno nulla, e il ritaglio si applica una volta.
     func cancelCrop() {
+        guard cropping else { return }
         cropping = false
         model.cancelCrop()
         viewState.tool = .composition
     }
 
     func applyCrop() {
+        guard cropping else { return }
         model.applyCrop(bottomOriginCropRect)
         cropping = false
         viewState.tool = .composition
+    }
+
+    /// Focus di un campo di testo dell'inspector; assegna solo valori diversi (i menu osservano).
+    func setTextFocus(_ focused: Bool, field: UUID) {
+        if focused { focusedFields.insert(field) } else { focusedFields.remove(field) }
+        let editing = !focusedFields.isEmpty
+        if editingText != editing { editingText = editing }
+    }
+
+    /// Strumento clone dal menu Immagine (H-01): attivarlo porta allo strumento Strumenti, perché
+    /// cambiando strumento il canvas spegne il clone.
+    func setCloneMode(_ enabled: Bool) {
+        if enabled && viewState.tool != .tools { viewState.tool = .tools }
+        if cloneMode != enabled { cloneMode = enabled }
+    }
+
+    /// Cambia sorgente: il prossimo clic (o Spazio) sceglie una nuova sorgente.
+    func clearCloneSource() { if cloneSource != nil { cloneSource = nil } }
+
+    /// Elimina timbri: un passo di cronologia, come il pulsante dell'inspector.
+    func deleteCloneStrokes() {
+        guard model.canEdit, !model.edit.cloneStrokes.isEmpty else { return }
+        model.checkpoint(); model.clearCloneStrokes()
+    }
+
+    /// Ritaglio da tastiera e VoiceOver (A-02): ingrandisce o riduce la selezione attorno al
+    /// centro, entro il contesto e il lato minimo.
+    func resizeCrop(by delta: Double) {
+        guard cropping, !model.isLoading else { return }
+        crop.rect = CropSelectionGeometry.resized(crop.rect, by: delta, minimum: model.minimumCropSide)
     }
 
     func move(horizontal: Double, vertical: Double) {

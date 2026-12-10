@@ -20,7 +20,8 @@ final class ActiveProject: ObservableObject {
     /// Stand-in senza progetto: i comandi lo leggono ma sono tutti disattivati.
     private let placeholderModel = EditorModel()
     private let placeholderViewState = EditorViewState()
-    private lazy var placeholderMenu = EditorMenuState(model: placeholderModel)
+    private lazy var placeholderTools = EditorToolState(model: placeholderModel, viewState: placeholderViewState)
+    private lazy var placeholderMenu = EditorMenuState(model: placeholderModel, tools: placeholderTools)
     private var subscriptions: [AnyCancellable] = []
     private var observers: [NSObjectProtocol] = []
     private let center: NotificationCenter
@@ -28,6 +29,9 @@ final class ActiveProject: ObservableObject {
     var model: EditorModel { project?.model ?? placeholderModel }
     var menu: EditorMenuState { project?.menu ?? placeholderMenu }
     var viewState: EditorViewState { project?.viewState ?? placeholderViewState }
+    /// Ritaglio e timbro del progetto attivo. I menu non lo osservano: ne leggono lo stato da
+    /// `menu.values` (H-01, ADR-016) e lo usano solo per eseguire i comandi.
+    var tools: EditorToolState { project?.tools ?? placeholderTools }
 
     init(center: NotificationCenter = .default) {
         self.center = center

@@ -23,26 +23,12 @@ final class ProjectModelTests: XCTestCase {
 
     @discardableResult
     private func sample(_ name: String, width: Int = 40, height: Int = 30) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        let url = folder.appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
+        try writeTestPNG(to: folder.appendingPathComponent(name), width: width, height: height)
     }
 
     private func settled(_ model: EditorModel) async throws {
-        try await waitUntil { !model.isLoading && !model.isImporting && !model.isExporting }
         // Lascia finire anteprima e miniatura: non devono segnalare nulla.
-        try await Task.sleep(for: .milliseconds(50))
+        try await SocialFrameTests.settled(model, extraWait: .milliseconds(50))
     }
 
     /// Model con il contatore di `onPersistentChange` e una cartella che fa da volume.

@@ -8,10 +8,16 @@ enum HorizonRefinement {
         let w = image.width, h = image.height
         guard w >= 64, h >= 64 else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
-        guard let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8,
-            bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // Il puntatore del buffer vale solo dentro la chiusura: contesto e disegno ci restano
+        // chiusi, la lettura dei pixel avviene dopo, sull'array e non più sul contesto.
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
         func luma(_ x: Int, _ y: Int) -> Double {
             let i = (y * w + x) * 4
             return (0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])) / 255

@@ -63,13 +63,9 @@ final class LocateOriginalTests: XCTestCase {
     /// PNG con data di modifica fissa: copie e confronti non dipendono dall'orologio.
     @discardableResult
     private func sample(_ name: String, width: Int = 40, in directory: URL? = nil, date: Date? = nil) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 30,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let directory = directory ?? card.appendingPathComponent("DCIM")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        let url = try writeTestPNG(to: directory.appendingPathComponent(name), width: width)
         try FileManager.default.setAttributes([.modificationDate: date ?? self.date], ofItemAtPath: url.path)
         return url
     }
@@ -85,17 +81,8 @@ final class LocateOriginalTests: XCTestCase {
         return destination
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
-    }
-
     private func settled(_ model: EditorModel) async throws {
-        try await waitUntil { !model.isLoading && !model.isImporting && !model.isExporting && !model.isLocating }
-        try await Task.sleep(for: .milliseconds(30))
+        try await SocialFrameTests.settled(model, extraWait: .milliseconds(30))
     }
 
     private func makeModel(changes: (() -> Void)? = nil) -> EditorModel {

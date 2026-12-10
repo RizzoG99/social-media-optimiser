@@ -19,24 +19,7 @@ final class PhotoSetModelTests: XCTestCase {
 
     @discardableResult
     private func sample(_ name: String, width: Int = 40, height: Int = 30, in directory: URL? = nil) throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        let url = (directory ?? folder).appendingPathComponent(name)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
-    }
-
-    private func settled(_ model: EditorModel) async throws {
-        try await waitUntil { !model.isLoading && !model.isImporting && !model.isExporting }
+        try writeTestPNG(to: (directory ?? folder).appendingPathComponent(name), width: width, height: height)
     }
 
     private func loadedSet(_ names: [String]) async throws -> (EditorModel, [URL]) {

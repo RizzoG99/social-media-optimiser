@@ -5,22 +5,7 @@ import SocialCore
 
 @MainActor
 final class UXRegressionTests: XCTestCase {
-    private func sample() throws -> URL {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        return url
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<300 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Timed out waiting for asynchronous operation")
-    }
+    private func sample() throws -> URL { try writeTestPNG(to: temporaryPNGURL()) }
 
     func testImportChoiceCancelOrNewProjectLeavesTheProjectIntact() async throws {
         let url = try sample()
@@ -127,6 +112,14 @@ final class UXRegressionTests: XCTestCase {
         XCTAssertNil(Preset.all.first { $0.id == "facebook-post" }!.verifiedOn)
         XCTAssertEqual(Preset.all.first { $0.id == "youtube-profile" }!.specificationStatus, .practical)
         XCTAssertEqual(Preset.all.first { $0.id == "linkedin-profile" }!.specificationStatus, .officialRequirement)
+    }
+
+    /// La data di verifica è il 12 novembre in ogni lingua, mai "12/11" da leggere all'americana.
+    func testVerificationDateIsUnambiguousInEveryLanguage() {
+        let preset = Preset.all.first { $0.id == "x-header" }!
+        XCTAssertEqual(preset.verifiedOnText(locale: Locale(identifier: "en_US")), "November 12, 2026")
+        XCTAssertEqual(preset.verifiedOnText(locale: Locale(identifier: "it_IT")), "12 novembre 2026")
+        XCTAssertNil(Preset.all.first { $0.id == "facebook-post" }!.verifiedOnText())
     }
 
     /// Il primo import in un progetto vuoto blocca le modifiche finché la foto non è aperta.

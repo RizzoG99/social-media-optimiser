@@ -24,6 +24,21 @@ enum OpenRouting {
     static func split(_ urls: [URL]) -> (projects: [URL], photos: [URL]) {
         (urls.filter(isProject), urls.filter { !isProject($0) })
     }
+
+    /// File che il trascinamento sulla finestra di un progetto accetta (H-04): progetti, immagini
+    /// (RAW compresi) e cartelle non pacchetto, come il pannello Apri…. Legge solo le proprietà
+    /// del file; un elenco vuoto fa rifiutare il rilascio.
+    static func droppable(_ urls: [URL]) -> [URL] {
+        urls.filter { url in
+            guard url.isFileURL else { return false }
+            if isProject(url) { return true }
+            if isPackage(url) { return false }
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .contentTypeKey])
+            if values?.isDirectory == true { return true }
+            let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension)
+            return type?.conforms(to: .image) == true
+        }
+    }
 }
 
 /// Esegue l'instradamento. Le due operazioni sui documenti sono iniettate: i test controllano
@@ -40,7 +55,6 @@ struct ProjectOpener {
     /// tutte le foto ricevute insieme.
     func open(_ urls: [URL], photosInto target: EditorModel?) {
         let (projects, photos) = OpenRouting.split(urls)
-        let target = target
         projects.forEach(openProject)
         guard !photos.isEmpty else { return }
         (target ?? newProject())?.open(photos)

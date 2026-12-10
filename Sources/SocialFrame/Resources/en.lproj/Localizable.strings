@@ -87,7 +87,6 @@
 "Scegli sorgente o applica timbro" = "Choose Source or Apply Stamp";
 "Scegli un nome diverso: l’originale deve restare intatto." = "Choose a different name to keep the original intact.";
 "Sezione aurea" = "Golden Ratio";
-"SocialFrame" = "SocialFrame";
 "Sorgente" = "Source";
 "Specifiche della piattaforma ↗" = "Platform Specifications ↗";
 "Sposta a destra" = "Move Right";
@@ -105,10 +104,8 @@
 "Usa le frecce o i pulsanti Sposta foto per spostare l’inquadratura. Usa Zoom per ingrandire." = "Use arrow keys or the Move Photo buttons to adjust the composition. Use Zoom to enlarge it.";
 "Usa le frecce per spostare la destinazione e Spazio per scegliere la sorgente o applicare un timbro. Le coordinate sono disponibili nei controlli del clone." = "Use arrow keys to move the target and Space to choose a source or apply a stamp. Coordinate fields are available in the clone controls.";
 "X" = "X";
-"Y" = "Y";
 "YouTube" = "YouTube";
 "Zoom" = "Zoom";
-"×" = "×";
 "Sfondo" = "Background";
 "Bianco" = "White";
 "Grigio" = "Gray";
@@ -122,7 +119,6 @@
 "Bassa" = "Low";
 "Standard" = "Standard";
 "Alta" = "High";
-"Maniglia ritaglio" = "Crop Handle";
 // Shell HIG (ADR-013)
 "Nessuna foto" = "No Photo";
 "Strumento" = "Tool";
@@ -280,3 +276,27 @@
 "Ricerca degli originali…" = "Looking for the originals…";
 "«%@» è cambiato dopo l’ultimo salvataggio del progetto." = "“%@” changed after the project was last saved.";
 "Scegli un progetto, una o più foto, oppure una cartella." = "Choose a project, one or more photos, or a folder.";
+"Applica ritaglio" = "Apply Crop";
+"Annulla ritaglio" = "Cancel Crop";
+"Cambia sorgente del timbro" = "Change Clone Source";
+"Elimina timbri" = "Delete Stamps";
+"Sposta selezione a sinistra" = "Move selection left";
+"Sposta selezione a destra" = "Move selection right";
+"Sposta selezione in alto" = "Move selection up";
+"Sposta selezione in basso" = "Move selection down";
+"Sposta destinazione a sinistra" = "Move target left";
+"Sposta destinazione a destra" = "Move target right";
+"Sposta destinazione in alto" = "Move target up";
+"Sposta destinazione in basso" = "Move target down";
+"Ingrandisci selezione" = "Enlarge selection";
+"Riduci selezione" = "Shrink selection";
+"Usa le frecce per spostare la selezione e Maiuscole con le frecce per ingrandirla o ridurla. Invio applica il ritaglio, Esc lo annulla." = "Use the arrow keys to move the selection and Shift with the arrow keys to enlarge or shrink it. Return applies the crop, Escape cancels it.";
+"Maniglia in alto a sinistra" = "Top-left handle";
+"Maniglia in alto" = "Top handle";
+"Maniglia in alto a destra" = "Top-right handle";
+"Maniglia a destra" = "Right handle";
+"Maniglia in basso a destra" = "Bottom-right handle";
+"Maniglia in basso" = "Bottom handle";
+"Maniglia in basso a sinistra" = "Bottom-left handle";
+"Maniglia a sinistra" = "Left handle";
+"Lato %d%% del contesto, centro %d%%, %d%%" = "Side %d%% of the image, center %d%%, %d%%";

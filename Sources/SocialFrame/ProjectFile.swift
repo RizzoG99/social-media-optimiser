@@ -485,8 +485,8 @@ extension EditRecord {
     /// Valori fuori dai limiti dell'editor riportati nei limiti; nitidezza sconosciuta → nessuna.
     var editState: EditState {
         var edit = EditState(panX: panX.isFinite ? panX : 0, panY: panY.isFinite ? panY : 0,
-                             zoom: zoom.isFinite ? min(8, max(1, zoom)) : 1,
-                             straightenDegrees: straightenDegrees.isFinite ? min(45, max(-45, straightenDegrees)) : 0,
+                             zoom: zoom.isFinite ? EditState.zoomRange.clamping(zoom) : 1,
+                             straightenDegrees: straightenDegrees.isFinite ? EditState.straightenRange.clamping(straightenDegrees) : 0,
                              quarterTurns: ((quarterTurns % 4) + 4) % 4,
                              cloneStrokes: cloneStrokes.map {
                                  CloneStroke(sourceX: $0.sourceX, sourceY: $0.sourceY, targetX: $0.targetX, targetY: $0.targetY, radius: $0.radius)
@@ -703,11 +703,9 @@ extension ProjectFile {
         }
     }
 
-    /// Fotografia da restituire al model. Le foto senza alcun percorso si scartano; un id
-    /// ripetuto ne riceve uno nuovo; la foto attiva assente diventa la prima.
-    func snapshot(projectURL: URL?) -> ProjectSnapshot { contents(projectURL: projectURL).snapshot }
-
-    /// Fotografia e percorsi salvati di ogni foto, per id (dopo il rinnovo degli id ripetuti).
+    /// Fotografia da restituire al model e percorsi salvati di ogni foto, per id (dopo il rinnovo
+    /// degli id ripetuti). Le foto senza alcun percorso si scartano; un id ripetuto ne riceve uno
+    /// nuovo; la foto attiva assente diventa la prima.
     func contents(projectURL: URL?) -> (snapshot: ProjectSnapshot, locations: [UUID: PhotoLocations]) {
         var seen = Set<UUID>()
         var locations: [UUID: PhotoLocations] = [:]

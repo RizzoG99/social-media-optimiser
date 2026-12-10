@@ -55,12 +55,7 @@ final class CropInteractionTests: XCTestCase {
     }
 
     private func croppingTools() async throws -> (EditorModel, EditorToolState) {
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 400, bitsPerSample: 8,
-                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                      bytesPerRow: 0, bitsPerPixel: 0)!
-        memset(bitmap.bitmapData!, 100, bitmap.bytesPerRow * 400)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        let url = try writeTestPNG(to: temporaryPNGURL(), width: 600, height: 400, gray: 100)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let model = EditorModel()
         model.open(url)
