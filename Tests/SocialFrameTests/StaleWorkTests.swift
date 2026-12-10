@@ -20,10 +20,18 @@ final class StaleWorkTests: XCTestCase {
             lock.withLock { roots.removeAll { $0.url == url }; roots.append((url, uuid)) }
         }
 
+        private var slowInFlight = 0
+
         func slowDown(_ name: String) { lock.withLock { _ = slowNames.insert(name) } }
+        /// Letture rallentate in corso: il test aspetta che finiscano invece di un tempo fisso.
+        var slowReadsInFlight: Int { lock.withLock { slowInFlight } }
 
         func origin(of url: URL) -> FileOrigin? {
-            if lock.withLock({ slowNames.contains(url.lastPathComponent) }) { Thread.sleep(forTimeInterval: 1) }
+            if lock.withLock({ slowNames.contains(url.lastPathComponent) }) {
+                lock.withLock { slowInFlight += 1 }
+                Thread.sleep(forTimeInterval: 1)
+                lock.withLock { slowInFlight -= 1 }
+            }
             let components = url.standardizedFileURL.pathComponents
             let root = lock.withLock { roots.first { components.starts(with: $0.url.standardizedFileURL.pathComponents) } }
             guard let root, FileManager.default.fileExists(atPath: root.url.path) else { return nil }
@@ -231,7 +239,12 @@ final class StaleWorkTests: XCTestCase {
         model.open([try sample("a.png", in: mac), try sample("b.png", in: mac)])
         XCTAssertTrue(model.isImporting)
         document.close()
-        try await Task.sleep(for: .milliseconds(1500))
+        // La chiusura può fermare l'import prima della lettura rallentata, oppure durante:
+        // si lascia partire una lettura, se ce n'è una si aspetta che finisca, poi un giro perché
+        // l'import ne usi l'esito. Senza `cancelBackgroundWork` le foto sarebbero nel progetto.
+        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil({ volumes.slowReadsInFlight == 0 })
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertTrue(model.items.isEmpty, "The import stops at its next step")
     }
 

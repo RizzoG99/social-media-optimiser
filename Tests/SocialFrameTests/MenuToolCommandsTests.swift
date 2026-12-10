@@ -65,8 +65,9 @@ final class MenuToolCommandsTests: XCTestCase {
         XCTAssertEqual(project.viewState.tool, .tools)
     }
 
-    /// Invio nel campo Livella conferma il valore e non applica il ritaglio; ⌘⌫ in un campo non
-    /// toglie la foto: il focus dei campi arriva al menu, che toglie le scorciatoie finché si scrive.
+    /// Il focus dei campi dell'inspector arriva allo stato dei menu, da cui dipendono le scorciatoie
+    /// ↩/⎋/⌘⌫ (tolte finché si scrive). Non prova i tasti né `TextFocusReport`: provati a schermo
+    /// (`docs/verifica.md`).
     func testTextFieldFocusReachesTheMenuAndPublishesOnlyOnChange() async throws {
         let model = try await loadedModel()
         let project = SocialFrameProject(model: model)

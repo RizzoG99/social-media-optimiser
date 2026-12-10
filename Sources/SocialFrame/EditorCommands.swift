@@ -1,6 +1,29 @@
 import SwiftUI
+import AppKit
 import Combine
 import SocialCore
+
+/// Scorciatoie che in un campo di testo hanno un comando proprio (↩ conferma, ⎋ annulla, ⌘⌫
+/// cancella fino all'inizio della riga). AppKit controlla le scorciatoie di menu e pulsanti
+/// prima del campo a fuoco, in qualunque finestra dell'app: pannelli Esporta e Salva con nome,
+/// rinomina dal titolo, campi dell'inspector. Se il tasto arriva dalla tastiera mentre un testo
+/// è in modifica nella finestra key, va al campo con il suo comando e la voce non agisce; scelta
+/// con il mouse, la voce agisce sempre. Qui serve `keyWindow`: il campo può stare in un
+/// pannello, non nella finestra del progetto (`hostWindow`).
+@MainActor
+enum TextKeyForwarding {
+    static func forwardedToText(_ command: Selector) -> Bool {
+        guard NSApp.currentEvent?.type == .keyDown,
+              let text = NSApp.keyWindow?.firstResponder as? NSTextView, text.isEditable else { return false }
+        text.doCommand(by: command)
+        return true
+    }
+
+    /// Esegue `action` se il tasto non va a un campo di testo in modifica.
+    static func perform(unlessTextHandles command: Selector, _ action: () -> Void) {
+        if !forwardedToText(command) { action() }
+    }
+}
 
 /// Solo ciò che decide titoli e disabilitazione dei menu. I comandi osservavano l'intero
 /// `EditorModel`: ogni evento di trascinamento e ogni fotogramma dell'anteprima ricostruivano
@@ -227,7 +250,11 @@ struct EditorCommands: Commands {
             // (`onDeleteCommand`), legato alla selezione che si vede. Un solo ⌫ sulla foto o nella
             // sidebar toglieva la foto senza conferma né Annulla. AppKit controlla ⌘⌫ prima di un
             // campo di testo, dove cancella fino all'inizio della riga: lì la scorciatoia si toglie.
-            Button("Rimuovi dal progetto") { if let id = model.selectedItemID { model.requestRemoval(of: id) } }
+            Button("Rimuovi dal progetto") {
+                TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.deleteToBeginningOfLine(_:))) {
+                    if let id = model.selectedItemID { model.requestRemoval(of: id) }
+                }
+            }
                 .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.delete, modifiers: .command))
                 .disabled(noProject || !state.hasSelection || state.isExporting)
         }
@@ -249,10 +276,14 @@ private struct ToolMenuItems: View {
         // (`EditorToolState.applyCrop`). Con il focus in un campo di testo (Livella) le
         // scorciatoie si tolgono: AppKit le controlla prima del campo, che altrimenti non
         // riceverebbe Invio per confermare il valore. Le voci restano cliccabili.
-        Button("Applica ritaglio", action: tools.applyCrop)
+        Button("Applica ritaglio") {
+            TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.insertNewline(_:)), tools.applyCrop)
+        }
             .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(disabled || !state.cropping || !state.hasCropPreview)
-        Button("Annulla ritaglio", action: tools.cancelCrop)
+        Button("Annulla ritaglio") {
+            TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.cancelOperation(_:)), tools.cancelCrop)
+        }
             .keyboardShortcut(state.editingText ? nil : KeyboardShortcut(.escape, modifiers: []))
             .disabled(disabled || !state.cropping)
         Divider()

@@ -50,11 +50,19 @@ public final class ImageDocument {
     /// enough for a single small render such as a thumbnail.
     public convenience init(url: URL, preparesForEditing: Bool = true) throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .volumeIsInternalKey, .volumeIsRemovableKey, .volumeIsEjectableKey])
-        // Senza dimensione nota (alcuni volumi di rete) il controllo spetta a `data.count`, dopo la lettura.
         guard !Self.exceedsFileLimit(size: values.fileSize) else { throw SocialCoreError.tooLarge }
-        let options = Self.readingOptions(isInternal: values.volumeIsInternal, isRemovable: values.volumeIsRemovable,
-                                          isEjectable: values.volumeIsEjectable)
-        let data = try Data(contentsOf: url, options: options)
+        let data: Data
+        if values.fileSize == nil {
+            // Senza dimensione nota (alcuni volumi di rete) si legge al massimo il limite più un
+            // byte: un file più grande non entra mai intero in memoria, e `data.count` lo rifiuta.
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            data = try handle.read(upToCount: Self.maxFileBytes + 1) ?? Data()
+        } else {
+            let options = Self.readingOptions(isInternal: values.volumeIsInternal, isRemovable: values.volumeIsRemovable,
+                                              isEjectable: values.volumeIsEjectable)
+            data = try Data(contentsOf: url, options: options)
+        }
         try self.init(data: data, sourceURL: url, preparesForEditing: preparesForEditing)
     }
 
@@ -366,7 +374,10 @@ public final class ImageRenderer {
             type = UTType.jpeg.identifier as CFString
             options[kCGImageDestinationLossyCompressionQuality] = quality
         }
-        let image = try opaque(try render(document: document, preset: preset, edit: edit))
+        // Solo il PNG conserverebbe un canale alpha (sempre 255): il JPEG non ne ha, e la copia
+        // senza alpha costerebbe un'altra immagine intera in memoria per ogni foto.
+        let rendered = try render(document: document, preset: preset, edit: edit)
+        let image = format == .png ? try opaque(rendered) : rendered
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, type, 1, nil) else { throw SocialCoreError.exportFailed }
         CGImageDestinationAddImage(destination, image, options as CFDictionary)

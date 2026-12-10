@@ -1624,13 +1624,15 @@ final class EditorModel: ObservableObject {
                 // Dopo Ripristina il file esportato resta valido, ma lo stato di prima non si
                 // assegna al progetto ripristinato e non lo segna come modificato.
                 // Con un documento caricato la foto attiva è sempre selezionata.
-                if generation == restoreGeneration, let itemID {
-                    markExported(itemID, Snapshot(edit: edit, preset: preset))
-                }
+                // Anche esito e annuncio appartengono al progetto di prima: non compaiono in quello
+                // ripristinato né in un progetto chiuso.
+                guard generation == restoreGeneration else { isExporting = false; return }
+                if let itemID { markExported(itemID, Snapshot(edit: edit, preset: preset)) }
                 status = L10n.format("Esportato %@ · %@", url.lastPathComponent, preset.sizeDescription)
                 announce(status)
-                isExporting = false
-            } catch { errorMessage = error.localizedDescription }
+            } catch {
+                if generation == restoreGeneration { errorMessage = error.localizedDescription }
+            }
             isExporting = false
         }
     }
@@ -1770,6 +1772,8 @@ final class EditorModel: ObservableObject {
                 }
             }
             isExporting = false
+            // Le copie restano valide; il riepilogo e gli errori sono del progetto di prima.
+            guard generation == restoreGeneration else { return }
             status = L10n.format("Esportate %d foto su %d in %@", exported, jobs.count, folder.lastPathComponent)
             if skipped > 0 { status += " · " + L10n.format("%d foto “Non mi piace” saltate.", skipped) }
             if unavailable > 0 { status += " · " + L10n.format("%d foto non disponibili saltate.", unavailable) }

@@ -248,7 +248,10 @@ struct EditorStatusBar: View {
             if state.isCopying {
                 // Anche in File › Interrompi copia (⌘.). Esc qui solo fuori da Ritaglia, dove
                 // annulla il ritaglio (H-02).
-                Button("Interrompi copia", action: model.cancelCopy)
+                // Esc in un campo di testo (Livella) resta al campo e non interrompe la copia.
+                Button("Interrompi copia") {
+                    TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.cancelOperation(_:)), model.cancelCopy)
+                }
                     .buttonStyle(.link)
                     .keyboardShortcut(viewState.tool == .crop ? nil : .cancelAction)
                     .help("Le foto già copiate entrano nel progetto; le altre restano sul disco.")
@@ -910,9 +913,14 @@ struct EditorInspector: View {
             HStack {
                 Spacer()
                 // Con il focus nel campo Livella Invio ed Esc restano al campo (come nel menu).
-                Button(L10n.text("Annulla"), action: tools.cancelCrop)
+                // Rinomina dal titolo: anche quel campo riceve Invio ed Esc (`TextKeyForwarding`).
+                Button(L10n.text("Annulla")) {
+                    TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.cancelOperation(_:)), tools.cancelCrop)
+                }
                     .keyboardShortcut(tools.editingText ? nil : .cancelAction)
-                Button(L10n.text("Applica"), action: tools.applyCrop)
+                Button(L10n.text("Applica")) {
+                    TextKeyForwarding.perform(unlessTextHandles: #selector(NSResponder.insertNewline(_:)), tools.applyCrop)
+                }
                     .keyboardShortcut(tools.editingText ? nil : .defaultAction)
                     .disabled(!state.hasCropPreview)
             }
