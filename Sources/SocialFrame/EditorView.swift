@@ -683,12 +683,15 @@ struct EditorCanvas: View {
             // torna ad applicare il ritaglio.
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in focusCanvas() })
             // Anello di focus attorno alla foto, fuori dai pixel (A-01): l'anello di sistema
-            // seguirebbe l'intera area del canvas. Più marcato con Aumenta contrasto.
+            // seguirebbe l'intera area del canvas. Più marcato con Aumenta contrasto. Solo con la
+            // navigazione da tastiera di sistema attiva, come gli anelli dei controlli: con il
+            // mouse il focus arriva dal clic sulla foto e l'anello sembrerebbe una selezione.
+            // Si rilegge a ogni cambio di focus, quando il corpo si ricalcola.
             .overlay {
                 RoundedRectangle(cornerRadius: 4)
                     .strokeBorder(Color.accentColor.opacity(contrast == .increased ? 1 : 0.6), lineWidth: 3)
                     .padding(-6)
-                    .opacity(canvasFocused ? 1 : 0)
+                    .opacity(canvasFocused && NSApp.isFullKeyboardAccessEnabled ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -809,6 +812,16 @@ struct EditorInspector: View {
     @StateObject private var slice: ModelSlice<InspectorValues>
     @State private var showSourceDetails = false
     @State private var showExportDetails = false
+
+    /// Righe di Dettagli esportazione, chiavi di `Localizable.strings`.
+    private static let exportDetails = [
+        "JPEG: compressione con perdita, qualità iniziale 95%",
+        "PNG: pixel del risultato senza perdita",
+        "Colori sRGB",
+        "Trasparenza su bianco",
+        "Ingrandire non aggiunge dettaglio",
+        "I social possono ricomprimere il file",
+    ]
 
     init(model: EditorModel, tools: EditorToolState, tool: EditorTool, locked: Bool = false) {
         self.model = model
@@ -939,9 +952,13 @@ struct EditorInspector: View {
 
     private var cloneSection: some View {
         Section(L10n.text("Timbro clone")) {
+            // Pulsante che resta acceso mentre lo strumento è attivo, come negli editor: VoiceOver
+            // lo legge come interruttore con il suo stato.
             Toggle(isOn: $tools.cloneMode) {
                 Label { Text("Strumento clone") } icon: { CloneToolIcon().frame(width: 16, height: 16) }
             }
+            .toggleStyle(.button)
+            .controlSize(.large)
             .help(L10n.text("Strumento clone"))
             .accessibilityIdentifier("clone-mode")
             if tools.cloneMode {
@@ -1002,8 +1019,16 @@ struct EditorInspector: View {
                 }
             }
             DisclosureGroup(L10n.text("Dettagli esportazione"), isExpanded: $showExportDetails) {
-                Text("Qualità JPEG iniziale: 95%. Colori sRGB; trasparenza su bianco, anche in PNG. Il JPEG usa compressione con perdita; PNG conserva i pixel del risultato. Ingrandire non aggiunge dettaglio. I social possono ricomprimere i file.")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Self.exportDetails, id: \.self) { key in
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(verbatim: "•").accessibilityHidden(true)
+                            Text(L10n.text(key))
+                        }
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
             }
         } header: {
             Text(L10n.text("Esportazione"))
@@ -1086,15 +1111,25 @@ private struct PrecisionAdjustment: View {
                     .disabled(value == initial)
             }
             HStack(spacing: 6) {
-                Button { _ = update(value - step, true) } label: { Image(systemName: "minus") }
+                Button { _ = update(value - step, true) } label: { StepperSymbol(name: "minus") }
                     .accessibilityLabel(L10n.format("Riduci %@", title)).disabled(value <= range.lowerBound)
                 ResettableSlider(value: Binding(get: { value }, set: { _ = update($0, false) }), range: range, initial: initial,
                                  begin: begin, checkpoint: { _ = update($0, true) }, end: end)
                     .accessibilityLabel(title)
-                Button { _ = update(value + step, true) } label: { Image(systemName: "plus") }
+                Button { _ = update(value + step, true) } label: { StepperSymbol(name: "plus") }
                     .accessibilityLabel(L10n.format("Aumenta %@", title)).disabled(value >= range.upperBound)
             }.controlSize(.small)
         }
+    }
+}
+
+/// Simbolo dei pulsanti −/+ in un riquadro fisso: il glifo "minus" è più basso di "plus"
+/// e senza riquadro il pulsante − risulterebbe meno alto del +.
+private struct StepperSymbol: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name).frame(width: 12, height: 12)
     }
 }
 

@@ -1,5 +1,12 @@
 # Verifica della versione 0.1
 
+## Ritocchi dell'inspector e anello del canvas — 10 dicembre 2026
+
+- Pulsanti −/+ di Zoom e Livella: il simbolo sta in un riquadro fisso 12 × 12 pt, perché `minus` è più basso di `plus` e il pulsante − risultava meno alto. A schermo i quattro pulsanti misurano 32 × 18.
+- Dettagli esportazione: elenco puntato di sei righe brevi (it/en); VoiceOver legge l'elenco come un solo elemento, senza i pallini. Verificato a schermo in inglese con una build temporanea che apriva la sezione: `AXPress` in background non espande un `DisclosureGroup` del `Form`.
+- Strumento clone: `Toggle` con stile pulsante e controllo grande al posto dell'interruttore. A schermo: spento grigio, acceso con l'accento e i controlli del timbro sotto; per l'accessibilità resta un interruttore ("Clone Tool").
+- Anello di focus del canvas (A-01): visibile solo con la navigazione da tastiera di sistema attiva (`NSApp.isFullKeyboardAccessEnabled`, riletto a ogni cambio di focus); con il mouse il clic sulla foto non mostra più un bordo che sembra una selezione. Cambiare l'impostazione mentre il canvas ha il focus aggiorna l'anello solo al cambio di focus successivo. L'anello della pellicola resta com'era. A schermo, con la navigazione da tastiera spenta, un clic sulla foto non mostra l'anello; con la navigazione accesa non provato (avrebbe cambiato un'impostazione di sistema dell'utente).
+
 ## Collaudo nell'app reale dopo l'audit — 9 dicembre 2026
 
 Copia di prova di `build-app.sh` con identificatore distinto (`it.socialframe.collaudo`), interfaccia in inglese, due JPEG 3000 px ricavati dagli sfondi di sistema; controllo del computer (accessibilità e tastiera reale), non XCUITest. Copia, preferenze e campioni cancellati dopo la prova.
@@ -24,7 +31,7 @@ Toolchain locale Xcode 27.2 su macOS 27.2.1. Correzioni lato interfaccia dei ril
 - **H-04:** il trascinamento sulla finestra evidenzia il dettaglio con un bordo d'accento e accetta solo immagini (RAW compresi), cartelle e `.socialframe` (`OpenRouting.droppable`, test); senza file adatti il rilascio si rifiuta. Limiti: `dropDestination(for: URL.self)` evidenzia la destinazione per qualunque file, anche un `.txt`, e lo rifiuta solo al rilascio; nessun cursore "non consentito" prima del rilascio.
 - **C-01 (gesto):** il pizzico chiama `setZoom(_:recordUndo: false)` invece di scrivere `model.edit.zoom`; pan, timbro, pizzico e doppio clic controllano `model.canEdit`; sulla miniatura di una foto non disponibile il cursore è la freccia e l'avviso con Individua… resta cliccabile. Il percorso del model è già coperto da `StaleWorkTests`; quello della vista no.
 - **C-03:** il gruppo del formato attivo nella sidebar si apre anche quando cambia la piattaforma.
-- **A-01:** anello d'accento attorno alla foto quando il canvas ha il focus (fuori dai pixel); anelli di canvas e pellicola pieni con Aumenta contrasto.
+- **A-01:** anello d'accento attorno alla foto quando il canvas ha il focus (fuori dai pixel); anelli di canvas e pellicola pieni con Aumenta contrasto. Dal 10 dicembre 2026 quello del canvas solo con la navigazione da tastiera attiva (sopra).
 - **A-02:** nel ritaglio ⇧ + frecce ingrandiscono (↑ →) o riducono (↓ ←) la selezione dell'1% attorno al centro (`CropSelectionGeometry.resized`, test); la selezione per VoiceOver ha valore (lato e centro), azione regolabile e azioni Ingrandisci/Riduci selezione; le 8 maniglie hanno nomi distinti.
 - **A-03:** `AccessibilityNotification.Announcement` (macOS 14.0 nell'SDK) tramite `EditorModel.announce`, iniettabile: esito di export, Esporta tutto, import di più foto o dopo una copia (anche interrotta) ed esito di Autolivella. Mai avanzamenti; gli errori restano negli avvisi; l'import di una sola foto in un progetto vuoto non si annuncia (l'esito è la foto sul canvas). Test su import e Autolivella con l'annuncio iniettato: che VoiceOver parli davvero in una finestra AppKit non è provato; se resta muto, il ripiego è `NSAccessibility.post(element: hostWindow, notification: .announcementRequested, userInfo:)`.
 - **A-04:** azione del timbro solo in modalità clone; le azioni Sposta dicono cosa spostano (inquadratura, selezione, destinazione); nel ritaglio anche Ingrandisci/Riduci selezione.
