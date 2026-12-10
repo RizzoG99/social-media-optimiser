@@ -93,7 +93,7 @@ La shell segue le HIG macOS e “Adopting Liquid Glass” (ADR-013, che sostitui
 - Il selettore segmentato al centro della toolbar sceglie Inquadratura, Ritaglia e Strumenti, con inspector contestuale; frecce da tastiera e VoiceOver sono quelli del controllo di sistema. Applica/Annulla (Invio/Esc) rimangono espliciti e tornano a Inquadratura. Cambiare scheda scarta la selezione di crop provvisoria e disattiva il clone uscendo da Strumenti, senza eliminare timbri applicati.
 - La scala della vista non modifica composizione o export; va da 10% a 400% dei pixel finali a passi fissi (10, 25, 50, 75, 100, 150, 200, 300, 400%). Durante il crop la vista resta adattata e i comandi di scala sono disattivati.
 - Ruota 90° usa l’icona di sistema `rotate.left` nella toolbar a destra e il comando Immagine › Ruota 90° (⌘L). La rotazione resta antioraria e annullabile.
-- Strumento clone con icona vettoriale originale e interruttore di sistema nella sezione Timbro clone dell’inspector. Campionamento e timbri discreti invariati; disattivare lo strumento conserva i timbri.
+- Strumento clone con icona vettoriale originale e pulsante che resta acceso mentre lo strumento è attivo (`Toggle` con stile pulsante) nella sezione Timbro clone dell’inspector. Campionamento e timbri discreti invariati; disattivare lo strumento conserva i timbri.
 - Nitidezza schermo Nessuna (iniziale), Bassa, Standard, Alta; parametro annullabile che conserva i timbri, applicato anche in PNG. Nessuna promessa di equivalenza con algoritmi Adobe o di assenza di ricompressione social.
 
 

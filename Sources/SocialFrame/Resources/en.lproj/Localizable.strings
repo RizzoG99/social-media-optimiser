@@ -74,7 +74,12 @@
 "Post verticale" = "Portrait Post";
 "Post verticale 3:4" = "3:4 Portrait Post";
 "Qualità JPEG" = "JPEG Quality";
-"Qualità JPEG iniziale: 95%. Colori sRGB; trasparenza su bianco, anche in PNG. Il JPEG usa compressione con perdita; PNG conserva i pixel del risultato. Ingrandire non aggiunge dettaglio. I social possono ricomprimere i file." = "Default JPEG quality: 95%. sRGB colors; transparency flattened onto white, including PNG. JPEG uses lossy compression; PNG preserves the rendered pixels. Enlarging does not add detail. Social platforms may recompress files.";
+"JPEG: compressione con perdita, qualità iniziale 95%" = "JPEG: lossy compression, default quality 95%";
+"PNG: pixel del risultato senza perdita" = "PNG: rendered pixels, lossless";
+"Colori sRGB" = "sRGB colors";
+"Trasparenza su bianco" = "Transparency flattened onto white";
+"Ingrandire non aggiunge dettaglio" = "Enlarging does not add detail";
+"I social possono ricomprimere il file" = "Social platforms may recompress the file";
 "Raccomandazione ufficiale" = "Official recommendation";
 "Raggio del timbro" = "Stamp Radius";
 "Regola dei terzi" = "Rule of Thirds";
